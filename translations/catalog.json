@@ -5487,6 +5487,54 @@
         "en": [],
         "km": []
       }
+    },
+    {
+      "id": "personal_events.unavailable",
+      "section": "interface",
+      "context": "Personal event storage recovery",
+      "en": "Personal events are unavailable. Please try again.",
+      "km": "មិនអាចចូលប្រើព្រឹត្តិការណ៍ផ្ទាល់ខ្លួនបានទេ។ សូមព្យាយាមម្ដងទៀត។",
+      "original": {
+        "en": "Personal events are unavailable. Please try again.",
+        "km": "មិនអាចចូលប្រើព្រឹត្តិការណ៍ផ្ទាល់ខ្លួនបានទេ។ សូមព្យាយាមម្ដងទៀត។"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
+      "id": "personal_events.loading",
+      "section": "interface",
+      "context": "Loading an existing personal event before editing",
+      "en": "Loading personal events…",
+      "km": "កំពុងផ្ទុកព្រឹត្តិការណ៍ផ្ទាល់ខ្លួន…",
+      "original": {
+        "en": "Loading personal events…",
+        "km": "កំពុងផ្ទុកព្រឹត្តិការណ៍ផ្ទាល់ខ្លួន…"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
+      "id": "ui.retry",
+      "section": "interface",
+      "context": "Retry loading personal events",
+      "en": "Retry",
+      "km": "ព្យាយាមម្ដងទៀត",
+      "original": {
+        "en": "Retry",
+        "km": "ព្យាយាមម្ដងទៀត"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
     }
   ],
   "savedAt": "2026-09-12T01:32:20+00:00"

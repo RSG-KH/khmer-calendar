@@ -49,16 +49,21 @@ object EventNotifications {
     @Synchronized fun reschedule(context: Context, now: Instant = Instant.now()) {
         createChannel(context)
         val alarm = context.getSystemService(AlarmManager::class.java)
-        alarm.cancel(pending(context))
         val settings = AppPreferences(context).read()
         val state = context.getSharedPreferences("reminder-state", Context.MODE_PRIVATE)
-        state.edit { remove("scheduled") }
         if (!settings.notificationsEnabled || !canPost(context)) {
+            alarm.cancel(pending(context))
+            state.edit { remove("scheduled") }
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
             return
         }
-        val custom = CustomEventRepository(context).use { it.all() }
-        val batch = ReminderPlanner.next(now, settings, custom) ?: return
+        val custom = if (settings.pushCustomEvents) CustomEventRepository(context).use { it.all() } else emptyList()
+        val batch = ReminderPlanner.next(now, settings, custom)
+        // A failed read or plan must leave the existing alarm, its extras and
+        // scheduling state intact. pending() itself updates the existing extras.
+        alarm.cancel(pending(context))
+        state.edit { remove("scheduled") }
+        if (batch == null) return
         val millis = batch.at.toEpochMilli()
         state.edit { putLong("scheduled", millis) }
         val intent = pending(context, millis)
@@ -76,8 +81,10 @@ object EventNotifications {
         if (scheduled != state.getLong("scheduled", -1) || scheduled == state.getLong("delivered", -1)) return
         val at = Instant.ofEpochMilli(scheduled)
         val settings = AppPreferences(context).read()
-        val batch = if (settings.notificationsEnabled && canPost(context))
-            CustomEventRepository(context).use { ReminderPlanner.next(at.minusMillis(1), settings, it.all()) } else null
+        val batch = if (settings.notificationsEnabled && canPost(context)) {
+            val custom = if (settings.pushCustomEvents) CustomEventRepository(context).use { it.all() } else emptyList()
+            ReminderPlanner.next(at.minusMillis(1), settings, custom)
+        } else null
         if (batch?.at == at && now >= at &&
             (settings.repeatHours == 0 || Duration.between(at, now).toHours() < settings.repeatHours)) {
             val events = batch.events.filter { now < batch.expiresAt.getValue(it.key) }

@@ -252,6 +252,9 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
     notificationAccess: NotificationAccess = NotificationAccess(), onOpenNotificationSettings: () -> Unit = {}, onAllowExact: () -> Unit = {},
     openDateRequest: Pair<LocalDate, Long>? = null,
     openWidgetEventRequest: com.rsgkh.calendar.widgets.WidgetEventRequest? = null,
+    customEventsLoaded: Boolean = true,
+    customEventsUnavailable: Boolean = false,
+    onRetryCustomEvents: () -> Unit = {},
     onSettings: (AppSettings) -> Unit) {
     CalendarTheme(settings) {
         CompositionLocalProvider(LocalTodayTimeZone provides settings.todayTimeZone) {
@@ -272,7 +275,9 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
             val years = setOf(month.year, eventYear, selected.year, dateDetailText?.let { LocalDate.parse(it).year } ?: selected.year)
             years.flatMap { year -> customEvents.flatMap { it.occurrences(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), displayZone) } }
         }
-        LaunchedEffect(openDateRequest, openWidgetEventRequest) {
+        val widgetEventReady = openWidgetEventRequest?.eventId?.startsWith("custom:") != true || customEventsLoaded
+        LaunchedEffect(openDateRequest, openWidgetEventRequest, widgetEventReady) {
+            if (!widgetEventReady) return@LaunchedEffect
             openDateRequest?.first?.let { date ->
                 if (date in KhmerCalendar.minDate..KhmerCalendar.maxDate) {
                     page = 0; jump = false; creating = false; editingId = null; detail = null
@@ -296,6 +301,23 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
             }
         }
         val k = settings.khmer
+        val customEventsSnackbarHost = remember { SnackbarHostState() }
+        val retryCustomEvents by rememberUpdatedState(onRetryCustomEvents)
+        var customEventsRetryRevision by remember { mutableIntStateOf(0) }
+        LaunchedEffect(customEventsUnavailable, k, customEventsRetryRevision) {
+            customEventsSnackbarHost.currentSnackbarData?.dismiss()
+            if (customEventsUnavailable) {
+                val result = customEventsSnackbarHost.showSnackbar(
+                    message = L.text("personal_events.unavailable", k),
+                    actionLabel = L.text("ui.retry", k),
+                    duration = SnackbarDuration.Indefinite,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    retryCustomEvents()
+                    customEventsRetryRevision++
+                }
+            }
+        }
         BackHandler(enabled = jump || creating || editingId != null) { jump = false; creating = false; editingId = null }
         fun navigate(target: YearMonth) {
             if (target.year in 1800..2200) {
@@ -312,8 +334,15 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
             FontScale.PERCENT_150 -> 1.20f
             else -> 1f
         }
+        val eventsFabVisible = page == 1 && !creating && editingId == null
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = {
+                SnackbarHost(
+                    customEventsSnackbarHost,
+                    modifier = if (eventsFabVisible) Modifier.padding(bottom = 80.dp) else Modifier,
+                )
+            },
             // Keep system-bar spacing without reserving a strip for the camera cutout.
             contentWindowInsets = WindowInsets.systemBars,
             bottomBar = {
@@ -383,7 +412,9 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                if (creating || editingId != null) CustomEventEditor(customEvents.firstOrNull { it.id == editingId }, selected, k, settings.todayTimeZone,
+                if (editingId != null && !customEventsLoaded) {
+                    Text(L.text(if (customEventsUnavailable) "personal_events.unavailable" else "personal_events.loading", k), Modifier.padding(20.dp))
+                } else if (creating || editingId != null) CustomEventEditor(customEvents.firstOrNull { it.id == editingId }, selected, k, settings.todayTimeZone,
                     onCancel = { creating = false; editingId = null },
                     onSave = { event ->
                         onSaveCustom(event); creating = false; editingId = null; detail = null; dateDetailText = null

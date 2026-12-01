@@ -89,6 +89,14 @@ Shared UI scenarios in `app/src/sharedTest` run under Robolectric and on a devic
 
 `CustomEventReminderStorageTest`, `CustomEventRepeatStorageTest` and
 `NotificationIntegrationTest` cover the database upgrade paths.
+`CustomEventsLoaderTest`, `PersonalEventRecoveryUiTest` and
+`ReminderStorageFailureTest` cover unavailable storage, background reads, retry,
+retained events and drafts, delayed widget navigation, and preservation of an
+existing alarm when a storage read fails. Built-in-only reminders do not require
+the personal event database.
+`MainActivityStorageFailureTest` exercises a real database-open failure on API 35,
+then restores readable storage and verifies that Retry loads the saved event
+without changing its details.
 `ReminderLeadTimeTest` checks zero versus positive lead times, both alert phases,
 recurring occurrences, midnight/year boundaries, daylight-saving changes and
 saving after the advance time has passed. Editor scenarios verify the reminder

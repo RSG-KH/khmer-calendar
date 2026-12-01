@@ -12,6 +12,7 @@ narratives and intermediate test counts remain in Git history.
 | --- | --- |
 | Event data | A synchronized 12-year LRU bounds built-in event caching; fixtures check adapter compatibility, catalog recurrence and official holiday overlays. |
 | Personal repeats | Arithmetic daily/weekly previews avoid allocating every date across 1800–2200; tests cover clipped schedules, leap centuries, DST and missing-date policies. |
+| Personal event storage | Activity reads run off the UI thread. Failed reads show a Retry action and retain the last loaded events; an unavailable database remains distinct from an empty one. Existing-event editing and widget-event navigation wait for the first successful read. Reminder rescheduling reads and plans before replacing an existing alarm. |
 | Locations | Loading runs off the UI thread and is cancelled with its composition; each dialog retains at most two country documents. Invalid preferences and event rows recover individually. |
 | Reminders | A single next-alarm queue uses application-scoped work; appearance-only settings preserve alarms, and personal-only reminders skip built-in calendar generation. Storage migrations and both advance/event-time alerts have regression coverage. |
 | Activity lifecycle | Today polling runs only while visible. New settings cancel superseded activity widget refreshes, and destruction cancels remaining work. Database helpers and cursors are closed. |

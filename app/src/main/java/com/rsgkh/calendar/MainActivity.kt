@@ -23,6 +23,7 @@ import com.rsgkh.calendar.data.*
 import com.rsgkh.calendar.notifications.EventNotifications
 import com.rsgkh.calendar.ui.CalendarApp
 import com.rsgkh.calendar.ui.NotificationAccess
+import com.rsgkh.calendar.ui.rememberCustomEvents
 import com.rsgkh.calendar.widgets.WidgetUpdater
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val preferences by lazy { AppPreferences(this) }
-    private val customRepository by lazy { CustomEventRepository(this) }
     private var revision by mutableIntStateOf(0)
     private var customRevision by mutableIntStateOf(0)
     private var openDateRequest by mutableStateOf<Pair<LocalDate, Long>?>(null)
@@ -82,16 +82,19 @@ class MainActivity : ComponentActivity() {
         EventNotifications.createChannel(this)
         WidgetUpdater.setWidgetsEnabled(this, preferences.read().widgetsEnabled)
         readDateIntent(intent)
+        val appContext = applicationContext
         setContent {
             val settings = remember(revision) { preferences.read() }
-            val custom = remember(customRevision) { customRepository.all() }
+            val custom by rememberCustomEvents(customRevision) {
+                CustomEventRepository(appContext).use { it.all() }
+            }
             val access = remember(revision) { NotificationAccess(EventNotifications.canPost(this), EventNotifications.canBeExact(this)) }
             val today by produceState(settings.todayTimeZone.today(), settings.todayTimeZone, revision) {
                 lifecycle.refreshTodayWhileVisible({ settings.todayTimeZone.today() }) { value = it }
             }
-            CalendarApp(settings, today, customEvents = custom,
-                onSaveCustom = { customRepository.save(it); customRevision++; EventNotifications.clearDisplayedAsync(this); changed() },
-                onDeleteCustom = { customRepository.delete(it); customRevision++; EventNotifications.clearDisplayedAsync(this); changed() },
+            CalendarApp(settings, today, customEvents = custom.events.orEmpty(),
+                onSaveCustom = { event -> CustomEventRepository(this).use { it.save(event) }; customRevision++; EventNotifications.clearDisplayedAsync(this); changed() },
+                onDeleteCustom = { id -> CustomEventRepository(this).use { it.delete(id) }; customRevision++; EventNotifications.clearDisplayedAsync(this); changed() },
                 notificationAccess = access,
                 onOpenNotificationSettings = { requestNotificationAccess() },
                 onAllowExact = {
@@ -103,6 +106,9 @@ class MainActivity : ComponentActivity() {
                 },
                 openDateRequest = openDateRequest,
                 openWidgetEventRequest = openWidgetEventRequest,
+                customEventsLoaded = custom.events != null,
+                customEventsUnavailable = custom.unavailable,
+                onRetryCustomEvents = { customRevision++; changed() },
             ) { updateSettings(it) }
         }
     }
@@ -165,5 +171,4 @@ class MainActivity : ComponentActivity() {
                 ?.let { com.rsgkh.calendar.widgets.WidgetEventRequest(date, it, nonce) }
         }
     }
-    override fun onDestroy() { customRepository.close(); super.onDestroy() }
 }

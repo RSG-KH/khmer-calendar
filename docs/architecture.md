@@ -98,10 +98,10 @@ source date, with a separate series ID for editing and deletion. Both operations
 apply to the entire series. Editing a series keeps its original date, wall time and
 zone; switching a single event to a series anchors it in the editor's displayed zone.
 
-Database helpers retain the application context. The activity closes its helper on
-destruction; reminder and widget reads use scoped helpers, and every query closes
-its cursor. Invalid stored event rows are skipped individually without deleting
-their raw data or hiding valid neighbors.
+Database helpers retain the application context. Activity, reminder and widget
+access uses scoped helpers, and every query closes its cursor. Invalid stored
+event rows are skipped individually without deleting their raw data or hiding
+valid neighbors.
 
 ## Preferences and locations
 
