@@ -4,9 +4,6 @@ package com.rsgkh.calendar.widgets
 import android.content.Context
 import android.util.Log
 import androidx.annotation.Keep
-import androidx.glance.GlanceId
-import androidx.glance.action.ActionParameters
-import androidx.glance.appwidget.action.ActionCallback
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.rsgkh.calendar.data.AppPreferences
@@ -33,23 +30,5 @@ class WidgetRefreshWorker(context: Context, parameters: WorkerParameters) : Coro
     } catch (error: Exception) {
         Log.w("CalendarWidgets", "Refresh failed: ${error.javaClass.simpleName}")
         if (runAttemptCount < 3) Result.retry() else Result.failure()
-    }
-}
-
-/** Kept for callback intents in widgets rendered by older app versions, until refreshed. */
-@Keep
-class RefreshWidgetAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        withContext(Dispatchers.IO) {
-            WidgetUpdater.requestUpdate(context)
-            try {
-                WidgetUpdater.ensureScheduled(context)
-                WidgetUpdater.refreshAll(context)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w("CalendarWidgets", "Button refresh failed: ${error.javaClass.simpleName}")
-            }
-        }
     }
 }

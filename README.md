@@ -65,6 +65,9 @@ advance reminder. Returning to an older APK after the database upgrade is
 unsupported; see [storage compatibility](docs/architecture.md#events-and-storage).
 
 ### 📱 Home Screen Widgets
+
+All five widgets use Android's native `RemoteViews` rendering on Android 12 and newer.
+
 - **Month Widget (4×3)**: Full-month calendar grid with Gregorian and Khmer lunar dates, Buddhist holy days, traditional weekday heading colors, 20% translucent today cell highlight preserving marker colors, event markers row (● holiday, ▲ holy, ■ observance, ★ personal), legend footnote, and interactive date-cell tapping that launches the app directly into that day's date details.
 - **Productivity Widget (4×2)**: Date details card featuring a prominent day number (holiday-colored on public holidays/highlighted Sundays), short weekday, short Gregorian month, Khmer lunar month and day, Buddhist Era year, optional Western zodiac sign, and a Holy Day or Shaving Day label when applicable. Today/Tomorrow event lists sit beside the date card, with personal event titles highlighted in personal color. Zodiac names remain in English in either app language. The card adapts to compact widths by hiding detail rows.
 - **Focus Widget (4×2)**: Daily events overview featuring full lunar date and BE year badges, a compacted scrollable list of today's events, and scrollable sub-cards for yesterday and tomorrow with individual event click navigation and category colors. Compact spacing keeps all three day lists visible at the standard 4×2 size; larger widgets give the lists more room.
@@ -130,16 +133,18 @@ KhmerCalendar/
 │   │   │   │   ├── ReminderPlanner.kt   # Push time & repeat interval planning
 │   │   │   │   └── ReminderWork.kt      # Background executor for reminder work
 │   │   │   ├── widgets/
-│   │   │   │   ├── CalendarHomeWidget.kt # Glance base class & Focus/Productivity/Month/Glance widgets
-│   │   │   │   ├── GlanceWidgetContent.kt # Resizable Glance widget and badges
+│   │   │   │   ├── FocusWidgetRenderer.kt # Three-day event widget
+│   │   │   │   ├── GlanceWidgetRenderer.kt # Compact date widget and badges
+│   │   │   │   ├── MonthWidgetRenderer.kt # Month grid and event markers
 │   │   │   │   ├── PlannerWidgetRenderer.kt # Native 29-day agenda widget
-│   │   │   │   ├── WidgetContent.kt     # Size-adaptive Glance composables
+│   │   │   │   ├── ProductivityWidgetRenderer.kt # Date details and two event lists
 │   │   │   │   ├── WidgetDataSource.kt  # IO snapshot loading & filtering
 │   │   │   │   ├── WidgetNavigation.kt  # Widget tap intents into app date/event details
 │   │   │   │   ├── WidgetPalette.kt     # Day/night widget color providers
 │   │   │   │   ├── WidgetPolicy.kt      # Pure date & event-filtering policies
 │   │   │   │   ├── WidgetRefreshControl.kt # Shared refresh button and press feedback
 │   │   │   │   ├── WidgetRefreshWorker.kt # WorkManager scheduled refresh worker
+│   │   │   │   ├── WidgetRemoteViews.kt # Shared sizing, rendering and click actions
 │   │   │   │   ├── WidgetUpdater.kt     # WorkManager & AlarmManager scheduler
 │   │   │   │   ├── WidgetReceivers.kt   # Receiver components & system restores
 │   │   │   │   └── WidgetStrings.kt     # Localized string formatters & Khmer time

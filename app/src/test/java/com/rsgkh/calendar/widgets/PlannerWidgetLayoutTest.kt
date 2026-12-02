@@ -6,14 +6,17 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.rsgkh.calendar.R
+import com.rsgkh.calendar.data.EventKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -45,6 +48,33 @@ class PlannerWidgetLayoutTest {
         assertTrue(badges.width <= slot.width)
         assertTrue(timezone.width > 0)
         assertAdjacent(period, timezone, context)
+    }
+
+    @Test fun initialScrollPlacesTodayNearTheTopAndThePartialUpdateTargetsToday() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val snapshot = collectionSnapshot(items = { emptyList() })
+        val days = WidgetPolicy.plannerWindow(snapshot.today).map { date ->
+            val items = if (date == snapshot.yesterday.date) {
+                // Planner packs at most four chips in one row. Yesterday adds one overflow row.
+                List(5) { WidgetItem(it.toString(), null, EventKind.CUSTOM, "test:$it") }
+            } else emptyList()
+            WidgetDay(date, items, items.size)
+        }
+
+        for ((height, expectedInitialPosition) in listOf(154 to 17, 311 to 23)) {
+            val rendered = PlannerWidgetRenderer.build(context, snapshot.copy(plannerDays = days),
+                42, 400f, height.toFloat())
+            val host = NativeWidgetTestHost(context, rendered.views, 400, height)
+            val list = host.root.findViewById<ListView>(R.id.planner_list)
+            assertEquals(android.R.id.background, host.root.id)
+            assertTrue(host.root.clipToOutline)
+            assertEquals(30, list.count)
+            assertEquals(expectedInitialPosition, shadowOf(list).smoothScrolledPosition)
+
+            host.reapply(rendered.scrollToToday)
+            assertEquals(30, list.count)
+            assertEquals(15, shadowOf(list).smoothScrolledPosition)
+        }
     }
 
     private fun measure(root: View, context: Context, widthDp: Int) {

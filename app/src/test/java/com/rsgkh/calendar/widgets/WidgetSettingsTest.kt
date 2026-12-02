@@ -2,6 +2,7 @@
 package com.rsgkh.calendar.widgets
 
 import android.content.Context
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
 import com.rsgkh.calendar.R
 import com.rsgkh.calendar.data.Accent
@@ -158,34 +159,34 @@ class WidgetSettingsTest {
     }
 
     @Test fun paletteUsesAppearanceThemeAndAccent() {
-        val light = WidgetPalette(AppSettings(theme = ThemeMode.LIGHT, accent = Accent.AMBER))
-        val dark = WidgetPalette(AppSettings(theme = ThemeMode.DARK, accent = Accent.AMBER))
-        assertEquals(accentColor(Accent.AMBER, false), light.accent.getColor(context))
-        assertEquals(accentColor(Accent.AMBER, true), dark.accent.getColor(context))
-        assertEquals(accentColor(Accent.AMBER, false).copy(alpha = 0.20f), light.todayCell.getColor(context))
-        assertEquals(accentColor(Accent.AMBER, true).copy(alpha = 0.20f), dark.todayCell.getColor(context))
-        assertFalse(light.background.getColor(context) == dark.background.getColor(context))
+        val light = NativeWidgetPalette(AppSettings(theme = ThemeMode.LIGHT, accent = Accent.AMBER))
+        val dark = NativeWidgetPalette(AppSettings(theme = ThemeMode.DARK, accent = Accent.AMBER))
+        assertEquals(accentColor(Accent.AMBER, false).toArgb(), light.accent.resolve(context))
+        assertEquals(accentColor(Accent.AMBER, true).toArgb(), dark.accent.resolve(context))
+        assertEquals(accentColor(Accent.AMBER, false).copy(alpha = 0.20f).toArgb(), light.todayCell.resolve(context))
+        assertEquals(accentColor(Accent.AMBER, true).copy(alpha = 0.20f).toArgb(), dark.todayCell.resolve(context))
+        assertFalse(light.background.resolve(context) == dark.background.resolve(context))
     }
 
     @Test fun widgetWeekdayLabelsFollowCalendarColorSettings() {
-        val colored = WidgetPalette(AppSettings(theme = ThemeMode.LIGHT,
+        val colored = NativeWidgetPalette(AppSettings(theme = ThemeMode.LIGHT,
             highlightWeekdayNames = true, highlightSunday = false))
-        assertEquals(weekdayNameColor(DayOfWeek.MONDAY, false),
-            colored.weekdayLabelColor(DayOfWeek.MONDAY).getColor(context))
-        assertEquals(weekdayNameColor(DayOfWeek.SUNDAY, false),
-            colored.weekdayLabelColor(DayOfWeek.SUNDAY).getColor(context))
+        assertEquals(weekdayNameColor(DayOfWeek.MONDAY, false).toArgb(),
+            colored.weekdayLabelColor(DayOfWeek.MONDAY).resolve(context))
+        assertEquals(weekdayNameColor(DayOfWeek.SUNDAY, false).toArgb(),
+            colored.weekdayLabelColor(DayOfWeek.SUNDAY).resolve(context))
 
-        val sundayOnly = WidgetPalette(AppSettings(theme = ThemeMode.DARK,
+        val sundayOnly = NativeWidgetPalette(AppSettings(theme = ThemeMode.DARK,
             highlightWeekdayNames = false, highlightSunday = true))
-        assertEquals(sundayOnly.secondary.getColor(context),
-            sundayOnly.weekdayLabelColor(DayOfWeek.MONDAY).getColor(context))
-        assertEquals(sundayOnly.holiday.getColor(context),
-            sundayOnly.weekdayLabelColor(DayOfWeek.SUNDAY).getColor(context))
+        assertEquals(sundayOnly.secondary.resolve(context),
+            sundayOnly.weekdayLabelColor(DayOfWeek.MONDAY).resolve(context))
+        assertEquals(sundayOnly.holiday.resolve(context),
+            sundayOnly.weekdayLabelColor(DayOfWeek.SUNDAY).resolve(context))
 
-        val plain = WidgetPalette(AppSettings(theme = ThemeMode.LIGHT,
+        val plain = NativeWidgetPalette(AppSettings(theme = ThemeMode.LIGHT,
             highlightWeekdayNames = false, highlightSunday = false))
-        assertEquals(plain.secondary.getColor(context),
-            plain.weekdayLabelColor(DayOfWeek.SUNDAY).getColor(context))
+        assertEquals(plain.secondary.resolve(context),
+            plain.weekdayLabelColor(DayOfWeek.SUNDAY).resolve(context))
     }
 
     @Test fun westernZodiacNameStaysEnglishInKhmerMode() {

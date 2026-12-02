@@ -54,6 +54,16 @@ internal fun buildSizedRemoteViews(
         if (fits) return exact
     }
 
+    return buildSingleRemoteViews(context, options, defaultWidthDp, defaultHeightDp, build)
+}
+
+private fun buildSingleRemoteViews(
+    context: Context,
+    options: Bundle,
+    defaultWidthDp: Float,
+    defaultHeightDp: Float,
+    build: (widthDp: Float, heightDp: Float) -> RemoteViews,
+): RemoteViews {
     val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val widthKey = if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
         else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
@@ -68,6 +78,8 @@ internal suspend fun updateNativeWidget(
     context: Context,
     id: Int,
     build: (Context, WidgetSnapshot, Int, Float, Float) -> RemoteViews,
+    defaultHeightDp: Float = 140f,
+    useExactSizes: Boolean = true,
     load: () -> WidgetSnapshot = { WidgetDataSource.load(context, id) },
 ) {
     val manager = AppWidgetManager.getInstance(context)
@@ -76,9 +88,12 @@ internal suspend fun updateNativeWidget(
         val snapshot = load()
         settings = snapshot.settings
         if (!snapshot.settings.widgetsEnabled) return
-        val views = buildSizedRemoteViews(context, manager.getAppWidgetOptions(id), 280f, 140f) { width, height ->
+        val options = manager.getAppWidgetOptions(id)
+        val render: (Float, Float) -> RemoteViews = { width, height ->
             build(context, snapshot, id, width, height)
         }
+        val views = if (useExactSizes) buildSizedRemoteViews(context, options, 280f, defaultHeightDp, render)
+            else buildSingleRemoteViews(context, options, 280f, defaultHeightDp, render)
         currentCoroutineContext().ensureActive()
         manager.updateAppWidget(id, views)
     } catch (cancelled: CancellationException) {

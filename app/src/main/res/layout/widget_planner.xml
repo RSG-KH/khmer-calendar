@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/planner_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_planner_card">
+    android:background="@drawable/widget_card_system"
+    android:clipToOutline="true">
 
     <!-- Weights use the host's measured size, so the whole animal stays inside a
          60% × 60% area after resizing without depending on widget option estimates. -->

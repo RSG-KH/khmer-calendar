@@ -71,8 +71,6 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 }
 
 dependencies {
-    // Home screen widgets (Glance versions are not managed by the Compose BOM).
-    implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.calendar.engine)
     add(calendarEngineVerification.name, libs.calendar.engine)

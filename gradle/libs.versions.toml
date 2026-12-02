@@ -9,7 +9,6 @@ calendarEngine = "0.6.0"
 composeBom = "2026.11.01"
 activityCompose = "1.13.0"
 browser = "1.10.0"
-glance = "1.2.0"
 robolectric = "4.18.1"
 work = "2.12.0"
 
@@ -17,7 +16,6 @@ work = "2.12.0"
 calendar-engine = { module = "com.rsgkh:khmer-calendar-engine-jvm", version.ref = "calendarEngine" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
-androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }

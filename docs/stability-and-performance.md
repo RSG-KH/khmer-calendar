@@ -16,14 +16,11 @@ narratives and intermediate test counts remain in Git history.
 | Locations | Loading runs off the UI thread and is cancelled with its composition; each dialog retains at most two country documents. Invalid preferences and event rows recover individually. |
 | Reminders | A single next-alarm queue uses application-scoped work; appearance-only settings preserve alarms, and personal-only reminders skip built-in calendar generation. Storage migrations and both advance/event-time alerts have regression coverage. |
 | Activity lifecycle | Today polling runs only while visible. New settings cancel superseded activity widget refreshes, and destruction cancels remaining work. Database helpers and cursors are closed. |
-| Widget rendering | Personal events are read once per snapshot. Only Month builds a full lunar grid; public-holiday coloring reuses the background snapshot. Disabled widgets skip refresh work. |
+| Widget rendering | Native `RemoteViews` use a shared snapshot for sizing variants. Personal events are read once per snapshot, and only Month builds a full lunar grid. Disabled widgets skip refresh work. A failed render replaces prior rows with a localized error card and allows the worker to retry. |
 | Layout | Frame checks cover stable calendar widths across month changes. Native-font checks cover Focus list heights; theme checks cover all five chooser previews. Lunar label sizing observes font/density changes. |
 | Translations | Export checks compare generated files with the editable catalog and validate runtime keys. Both languages remain packaged in app bundles. |
 
-`RefreshWidgetAction` remains as a compatibility entry point for callback intents
-in widgets rendered by older app versions. Indexed country files, licenses,
-framework callbacks, Compose previews and consumed test fixtures are required
-assets even where they have no simple literal source reference.
+Indexed country files, licenses, framework callbacks, Compose previews and test fixtures are used indirectly in some paths.
 
 ## Maintenance verification — 11 October 2026
 

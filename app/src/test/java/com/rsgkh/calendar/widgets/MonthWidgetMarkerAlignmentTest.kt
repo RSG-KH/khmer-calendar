@@ -8,25 +8,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
+import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.descendants
-import androidx.glance.GlanceId
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.compose
-import androidx.glance.appwidget.provideContent
 import androidx.test.core.app.ApplicationProvider
+import com.rsgkh.calendar.R
 import com.rsgkh.calendar.data.Accent
 import com.rsgkh.calendar.data.AppSettings
 import com.rsgkh.calendar.data.FontScale
 import com.rsgkh.calendar.data.ThemeMode
 import com.rsgkh.calendar.domain.KhmerDateDetails
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
@@ -80,27 +74,14 @@ class MonthWidgetMarkerAlignmentTest {
         )
     }
 
-    private suspend fun composeAndLayout(
+    private fun renderAndLayout(
         context: Context,
         snapshot: WidgetSnapshot,
         widthDp: Int,
         heightDp: Int,
-    ): ViewGroup {
-        val widget = object : GlanceAppWidget() {
-            override suspend fun provideGlance(context: Context, id: GlanceId) {
-                provideContent { MonthWidgetContent(snapshot, 0) }
-            }
-        }
-        val views = withTimeout(10_000) { widget.compose(context, size = DpSize(widthDp.dp, heightDp.dp)) }
-        val root = views.apply(context, FrameLayout(context)) as ViewGroup
-        val density = context.resources.displayMetrics.density
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec((widthDp * density).toInt(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec((heightDp * density).toInt(), View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
-        return root
-    }
+    ): ViewGroup = NativeWidgetTestHost(context,
+        MonthWidgetRenderer.build(context, snapshot, 0, widthDp.toFloat(), heightDp.toFloat()),
+        widthDp, heightDp).root
 
     private fun View.topInRoot(root: View): Int {
         var y = top
@@ -113,7 +94,7 @@ class MonthWidgetMarkerAlignmentTest {
     }
 
     @Test
-    fun cellMarkersAlignVerticallyWithoutOverflowAcrossSizesAndFontScales() = runBlocking {
+    fun cellMarkersAlignVerticallyWithoutOverflowAcrossSizesAndFontScales() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         data class Case(val widthDp: Int, val heightDp: Int, val scale: FontScale, val systemScale: Float = 1f)
         val cases = listOf(
@@ -132,7 +113,7 @@ class MonthWidgetMarkerAlignmentTest {
             )
             val density = context.resources.displayMetrics.density
             val maxMarkerPx = (18f * case.scale.multiplier * case.systemScale * density).toInt()
-            val root = composeAndLayout(context, buildSnapshot(khmer, case.scale), case.widthDp, case.heightDp)
+            val root = renderAndLayout(context, buildSnapshot(khmer, case.scale), case.widthDp, case.heightDp)
 
             val markerRows = root.descendants.filterIsInstance<LinearLayout>().filter { row ->
                 row.orientation == LinearLayout.HORIZONTAL &&
@@ -188,14 +169,14 @@ class MonthWidgetMarkerAlignmentTest {
     }
 
     @Test
-    fun renderedHolidayDotAlignsAtSameVerticalLevelWithoutAlteringMarkerSizes() = runBlocking {
+    fun renderedHolidayDotAlignsAtSameVerticalLevelWithoutAlteringMarkerSizes() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         for ((tag, wDp, hDp) in listOf(
             Triple("tight-compact", 238, 196),
             Triple("compact", 238, 201),
             Triple("regular", 320, 270),
         )) {
-            val root = composeAndLayout(context, buildSnapshot(khmer = true), wDp, hDp)
+            val root = renderAndLayout(context, buildSnapshot(khmer = true), wDp, hDp)
             val bmp = Bitmap.createBitmap(root.measuredWidth, root.measuredHeight, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bmp))
 
@@ -282,5 +263,51 @@ class MonthWidgetMarkerAlignmentTest {
                 assertTrue("$tag: star size ${starW}x$starH altered", starW in 7..10 && starH in 6..9)
             }
         }
+    }
+
+    @Test
+    fun resizeAndMonthChangesReplaceCellsAndAprilWatermarks() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val august = LocalDate.of(2026, 8, 1)
+        val february = LocalDate.of(2026, 2, 1)
+        val april = LocalDate.of(2026, 4, 1)
+        fun views(date: LocalDate, width: Float = 520f) = MonthWidgetRenderer.build(context,
+            collectionSnapshot(date, items = { emptyList() }), 28, width, 230f)
+        val host = NativeWidgetTestHost(context, views(august), 520, 230)
+        val root = host.root
+        val card = root.findViewById<View>(android.R.id.background)
+        assertEquals(WidgetPolicy.monthCardMaxWidth(230f) * context.resources.displayMetrics.density,
+            card.width.toFloat(), 1f)
+
+        fun check(date: LocalDate, weeks: Int, dualWatermarks: Boolean) {
+            val rows = listOf(R.id.month_week_0, R.id.month_week_1, R.id.month_week_2, R.id.month_week_3,
+                R.id.month_week_4, R.id.month_week_5)
+            rows.forEachIndexed { index, id ->
+                val row = root.findViewById<LinearLayout>(id)
+                assertEquals(if (index < weeks) View.VISIBLE else View.GONE, row.visibility)
+                assertEquals(if (index < weeks) 7 else 0, row.childCount)
+            }
+            val dayCells = root.descendants.filter { it.id == R.id.month_cell }.toList()
+            assertEquals(YearMonth.from(date).lengthOfMonth(), dayCells.size)
+            assertEquals("1", dayCells.first().findViewById<TextView>(R.id.month_cell_day).text.toString())
+            assertTrue(dayCells.first().performClick())
+            assertWidgetLaunch(context, date, null)
+            assertEquals(if (dualWatermarks) View.GONE else View.VISIBLE,
+                root.findViewById<ImageView>(R.id.month_watermark).visibility)
+            for (id in listOf(R.id.month_watermark_old, R.id.month_watermark_new)) {
+                val image = root.findViewById<ImageView>(id)
+                assertEquals(if (dualWatermarks) View.VISIBLE else View.GONE, image.visibility)
+                if (dualWatermarks) assertTrue(image.drawable != null)
+            }
+        }
+
+        check(august, 6, false)
+        host.reapply(views(february, width = 280f))
+        assertEquals(root.width, card.width)
+        check(february, 4, false)
+        host.reapply(views(april))
+        check(april, 5, true)
+        host.reapply(views(august))
+        check(august, 6, false)
     }
 }

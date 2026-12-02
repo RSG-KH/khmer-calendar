@@ -4,8 +4,6 @@ package com.rsgkh.calendar.widgets
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.glance.action.Action
-import androidx.glance.appwidget.action.actionStartActivity
 import com.rsgkh.calendar.MainActivity
 import com.rsgkh.calendar.data.CalendarEvent
 import com.rsgkh.calendar.data.CustomEvent
@@ -30,9 +28,6 @@ object WidgetNavigation {
                 .appendPath(widgetId.toString()).appendPath(date.toString())
                 .appendQueryParameter("event", eventId ?: "").build()
         }
-
-    internal fun openDate(context: Context, id: Int, date: LocalDate, eventId: String? = null): Action =
-        actionStartActivity(dateIntent(context, id, date, eventId))
 
     /** Resolve by occurrence ID AND displayed day. A stale/deleted event falls back to its day. */
     fun resolve(request: WidgetEventRequest, personal: List<CustomEvent>, zone: ZoneId): CalendarEvent? {

@@ -32,6 +32,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31, 34])
 class NativeWidgetUpdateTest {
+    @Test fun everyProviderAcknowledgesRestoredWidgetIds() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val manager = AppWidgetManager.getInstance(context)
+        val packages = shadowOf(manager)
+        val receivers = listOf(FocusWidgetReceiver(), ProductivityWidgetReceiver(), MonthWidgetReceiver(),
+            GlanceWidgetReceiver(), PlannerWidgetReceiver())
+        receivers.forEachIndexed { index, receiver ->
+            val id = 70 + index
+            packages.addBoundWidget(id, AppWidgetProviderInfo().apply { provider = ComponentName(context, receiver.javaClass) })
+            receiver.onRestored(context, intArrayOf(index + 1), intArrayOf(id))
+            assertTrue(manager.getAppWidgetOptions(id).getBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED))
+        }
+    }
+
     @Test fun failedRefreshReplacesPrivateRowsAndRethrowsForRetry() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val manager = AppWidgetManager.getInstance(context)

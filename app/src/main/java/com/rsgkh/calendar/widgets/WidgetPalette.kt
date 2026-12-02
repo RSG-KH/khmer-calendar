@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.glance.color.ColorProvider as DayNightColor
-import androidx.glance.unit.ColorProvider
 import com.rsgkh.calendar.data.AppSettings
 import com.rsgkh.calendar.data.EventKind
 import com.rsgkh.calendar.data.ThemeMode
@@ -56,10 +54,6 @@ internal class NativeWidgetPalette(settings: AppSettings) {
     val artworkAccent = token(artworkAccentColor(settings.accent, false), artworkAccentColor(settings.accent, true))
     val plannerToday = token(lightAccent.copy(alpha = 0.10f), darkAccent.copy(alpha = 0.10f))
     val todayCell = token(lightAccent.copy(alpha = 0.20f), darkAccent.copy(alpha = 0.20f))
-
-    // Content on top of a filled accent cell (the today highlight). Light accents are deep
-    // enough for white; dark accents are pastels, so use dark text there.
-    val onAccent = token(Color.White, Color(0xFF1A1D24))
 
     // Holiday colors with matte background
     val holiday = token(holidayColor(false), holidayColor(true))
@@ -111,34 +105,4 @@ internal class NativeWidgetPalette(settings: AppSettings) {
         ThemeMode.LIGHT -> WidgetColor(day.toArgb(), day.toArgb())
         ThemeMode.DARK -> WidgetColor(night.toArgb(), night.toArgb())
     }
-}
-
-/** Bridge for the remaining Glance widgets and Planner's existing renderer. */
-internal class WidgetPalette(settings: AppSettings) {
-    private val colors = NativeWidgetPalette(settings)
-
-    val background = colors.background.asGlanceColor()
-    val surfaceVariant = colors.surfaceVariant.asGlanceColor()
-    val text = colors.text.asGlanceColor()
-    val secondary = colors.secondary.asGlanceColor()
-    val accent = colors.accent.asGlanceColor()
-    val artworkAccent = colors.artworkAccent.asGlanceColor()
-    val plannerToday = colors.plannerToday.asGlanceColor()
-    val todayCell = colors.todayCell.asGlanceColor()
-    val onAccent = colors.onAccent.asGlanceColor()
-    val holiday = colors.holiday.asGlanceColor()
-    val holidayBackground = colors.holidayBackground.asGlanceColor()
-    val holy = colors.holy.asGlanceColor()
-    val holyBackground = colors.holyBackground.asGlanceColor()
-    val personal = colors.personal.asGlanceColor()
-    val personalBackground = colors.personalBackground.asGlanceColor()
-    val observanceBackground = colors.observanceBackground.asGlanceColor()
-
-    fun eventBackground(kind: EventKind) = colors.eventBackground(kind).asGlanceColor()
-    fun weekdayColor(day: DayOfWeek) = colors.weekdayColor(day).asGlanceColor()
-    fun weekdayLabelColor(day: DayOfWeek) = colors.weekdayLabelColor(day).asGlanceColor()
-    fun event(kind: EventKind) = colors.event(kind).asGlanceColor()
-
-    private fun WidgetColor.asGlanceColor(): ColorProvider =
-        if (light == dark) ColorProvider(Color(light)) else DayNightColor(Color(light), Color(dark))
 }

@@ -9,9 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -20,14 +17,12 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.rsgkh.calendar.data.AppPreferences
 import java.time.Instant
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 object WidgetUpdater {
-    internal val REVISION = stringPreferencesKey("calendar_widget_revision_v1")
     internal const val ACTION_MIDNIGHT = "com.rsgkh.calendar.widgets.MIDNIGHT"
     private const val PERIODIC = "calendar-widgets-hourly-v1"
     private const val IMMEDIATE = "calendar-widgets-refresh-v1"
@@ -108,25 +103,14 @@ object WidgetUpdater {
     internal suspend fun refreshOne(context: Context, id: Int) = renderLock.withLock {
         if (!AppPreferences(context).read().widgetsEnabled) return@withLock
         val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider ?: return@withLock
-        val widget = when (provider) {
-            ComponentName(context, FocusWidgetReceiver::class.java) ->
-                return@withLock FocusWidgetRenderer.update(context, id)
-            ComponentName(context, ProductivityWidgetReceiver::class.java) ->
-                return@withLock ProductivityWidgetRenderer.update(context, id)
-            ComponentName(context, PlannerWidgetReceiver::class.java) ->
-                return@withLock PlannerWidgetRenderer.update(context, id)
-            ComponentName(context, MonthWidgetReceiver::class.java) -> MonthWidget()
-            ComponentName(context, GlanceWidgetReceiver::class.java) -> GlanceWidget()
-            else -> return@withLock
+        when (provider) {
+            ComponentName(context, FocusWidgetReceiver::class.java) -> FocusWidgetRenderer.update(context, id)
+            ComponentName(context, ProductivityWidgetReceiver::class.java) -> ProductivityWidgetRenderer.update(context, id)
+            ComponentName(context, PlannerWidgetReceiver::class.java) -> PlannerWidgetRenderer.update(context, id)
+            ComponentName(context, MonthWidgetReceiver::class.java) -> MonthWidgetRenderer.update(context, id)
+            ComponentName(context, GlanceWidgetReceiver::class.java) -> GlanceWidgetRenderer.update(context, id)
+            else -> Unit
         }
-        val manager = GlanceAppWidgetManager(context)
-        val glanceId = try {
-            manager.getGlanceIdBy(id)
-        } catch (_: IllegalArgumentException) {
-            return@withLock // The user removed it between enumeration and this read.
-        }
-        updateAppWidgetState(context, glanceId) { state -> state[REVISION] = UUID.randomUUID().toString() }
-        widget.update(context, glanceId)
     }
 
     internal suspend fun refreshAll(context: Context) = refreshIds(context, installedIds(context))
