@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 class WidgetRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = try {
         withContext(Dispatchers.IO) {
+            WidgetLegacyCleanup.run(applicationContext)
             if (!AppPreferences(applicationContext).read().widgetsEnabled) {
                 WidgetUpdater.stopScheduled(applicationContext)
             } else if (WidgetUpdater.installedIds(applicationContext).isEmpty()) {

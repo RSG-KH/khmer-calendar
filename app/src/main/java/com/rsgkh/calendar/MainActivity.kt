@@ -24,6 +24,7 @@ import com.rsgkh.calendar.notifications.EventNotifications
 import com.rsgkh.calendar.ui.CalendarApp
 import com.rsgkh.calendar.ui.NotificationAccess
 import com.rsgkh.calendar.ui.rememberCustomEvents
+import com.rsgkh.calendar.widgets.WidgetLegacyCleanup
 import com.rsgkh.calendar.widgets.WidgetUpdater
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         WidgetUpdater.setWidgetsEnabled(this, preferences.read().widgetsEnabled)
         readDateIntent(intent)
         val appContext = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) { WidgetLegacyCleanup.run(appContext) }
         setContent {
             val settings = remember(revision) { preferences.read() }
             val custom by rememberCustomEvents(customRevision) {
