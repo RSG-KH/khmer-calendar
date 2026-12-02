@@ -125,6 +125,26 @@ class ProductivityWidgetLayoutTest {
         assertFalse(intent.dataString.orEmpty().contains("secret-id"))
     }
 
+    @Test fun shortLandscapeGivesBothEventListsAFullyVisibleRow() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val snapshot = collectionSnapshot()
+        val views = ProductivityWidgetRenderer.build(context, snapshot, 102, 620f, 84f)
+        val host = NativeWidgetTestHost(context, views, 620, 84)
+        val today = host.root.findViewById<View>(R.id.productivity_today_card)
+        val tomorrow = host.root.findViewById<View>(R.id.productivity_tomorrow_card)
+        assertEquals(today.top, tomorrow.top)
+        assertTrue(tomorrow.left > today.left)
+        for ((id, day) in listOf(R.id.productivity_today_list to snapshot.current,
+            R.id.productivity_tomorrow_list to snapshot.tomorrow)) {
+            val list = host.root.findViewById<ListView>(id)
+            val row = list.getChildAt(0)
+            assertTrue("${day.date} list is ${list.height}px but its row is ${row.height}px",
+                list.height > 0 && row.height <= list.height)
+            host.tapRow(list, 0)
+            assertWidgetLaunch(context, day.date, day.items.single().eventId)
+        }
+    }
+
     private fun assertClick(context: Context, card: View, day: WidgetDay) {
         assertTrue(card.performClick())
         assertWidgetLaunch(context, day.date, null)

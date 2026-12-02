@@ -51,6 +51,7 @@ internal object ProductivityWidgetRenderer {
         val density = context.resources.displayMetrics.density
         val timezoneHorizontalPadding = ((if (emojiOnly) 6 else 8) * density).roundToInt()
         val timezoneVerticalPadding = (3 * density).roundToInt()
+        val shortLayout = widthDp >= 400f && heightDp < 125f
 
         val weekday = CalendarWords.weekday(date.dayOfWeek.value, strings.khmer, style = "short")
         val month = CalendarWords.month(date.monthValue, strings.khmer, short = true)
@@ -65,7 +66,8 @@ internal object ProductivityWidgetRenderer {
             strings.zodiac(details?.zodiac ?: Zodiac.forDate(date))
         } else null
 
-        return RemoteViews(context.packageName, R.layout.widget_productivity).apply {
+        val layout = if (shortLayout) R.layout.widget_productivity_short else R.layout.widget_productivity
+        return RemoteViews(context.packageName, layout).apply {
             widgetBackgroundTint(android.R.id.background, palette.background)
             widgetDateClick(context, android.R.id.background, id, date)
             widgetVisible(R.id.productivity_watermark, details != null)
@@ -109,6 +111,12 @@ internal object ProductivityWidgetRenderer {
             widgetVisible(R.id.productivity_zodiac, zodiac != null)
             widgetText(R.id.productivity_zodiac, zodiac.orEmpty(), 11.5f * scale, palette.text)
 
+            if (shortLayout) {
+                val horizontal = (10 * density).roundToInt()
+                val vertical = (3 * density).roundToInt()
+                setViewPadding(R.id.productivity_today_card, horizontal, vertical, horizontal, vertical)
+                setViewPadding(R.id.productivity_tomorrow_card, horizontal, vertical, horizontal, vertical)
+            }
             val noEvents = strings(R.string.widget_no_events)
             eventCard(context, id, snapshot.current, strings(R.string.widget_today_heading), noEvents, palette, scale,
                 R.id.productivity_today_card, R.id.productivity_today_heading, R.id.productivity_today_empty,
