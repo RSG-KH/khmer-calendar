@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.browser.customtabs.CustomTabsIntent
 import android.content.Context
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import kotlin.math.PI
@@ -77,6 +80,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -596,21 +600,60 @@ private fun CalendarMonthBody(settings: AppSettings, hasCustom: Boolean, grid: @
     }
 }
 
+/**
+ * Kept above the portrait list so reactivating the month card can reuse these values.
+ */
+private class MonthCardAssets(
+    val zodiac: ImageBitmap,
+    val aprilOldZodiac: ImageBitmap?,
+    val lotusBud: ImageBitmap?,
+    val lotusBlossom: ImageBitmap?,
+    val lunarDates: List<LunarDate>,
+    val measurer: TextMeasurer,
+) {
+    fun lotus(lunar: LunarDate): ImageBitmap? =
+        if (holyDayLotusDrawable(lunar) == R.drawable.holy_day_lotus) lotusBud else lotusBlossom
+}
+
+@Composable
+private fun rememberCalendarBitmap(@DrawableRes id: Int): ImageBitmap {
+    val resources = LocalResources.current
+    return remember(resources, id) { ImageBitmap.imageResource(resources, id) }
+}
+
+@Composable
+private fun rememberMonthCardAssets(month: YearMonth, showHolyDays: Boolean): MonthCardAssets {
+    val april = month.monthValue == 4
+    // April shows the new animal full size and the departing one compact.
+    val animalYear = remember(month) {
+        if (april) Math.floorMod(month.year - 4, 12) else KhmerDateDetails.fromGregorian(month.atDay(15)).animalYear
+    }
+    val zodiac = rememberCalendarBitmap(zodiacDrawable(animalYear))
+    val aprilOldZodiac = if (april) rememberCalendarBitmap(zodiacDrawable(animalYear - 1, compact = true)) else null
+    val lotusBud = if (showHolyDays) rememberCalendarBitmap(R.drawable.holy_day_lotus) else null
+    val lotusBlossom = if (showHolyDays) rememberCalendarBitmap(R.drawable.holy_day_lotus_blossom) else null
+    val lunarDates = remember(month) { (1..month.lengthOfMonth()).map { KhmerCalendar.fromGregorian(month.atDay(it)) } }
+    // Room for every weekday-fitting attempt (up to 35 layouts) and every lunar label (31).
+    val measurer = rememberTextMeasurer(cacheSize = 72)
+    return remember(zodiac, aprilOldZodiac, lotusBud, lotusBlossom, lunarDates, measurer) {
+        MonthCardAssets(zodiac, aprilOldZodiac, lotusBud, lotusBlossom, lunarDates, measurer)
+    }
+}
+
 @Composable
 private fun CalendarMonthCard(
     month: YearMonth, selected: LocalDate, today: LocalDate, gridEvents: List<CalendarEvent>,
-    settings: AppSettings, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
+    settings: AppSettings, assets: MonthCardAssets, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Surface(modifier = Modifier.padding(bottom = if (isLandscape) 4.dp else 10.dp), shape = CardShape, color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxWidth().clip(CardShape).testTag("calendar-month-card")) {
-            if (month.monthValue == 4) {
-                val oldAnimal = Math.floorMod(month.year - 4 - 1, 12)
-                val newAnimal = Math.floorMod(month.year - 4, 12)
+            val aprilOldZodiac = assets.aprilOldZodiac
+            if (aprilOldZodiac != null) {
                 val alpha = zodiacAlpha()
                 Box(Modifier.matchParentSize()) {
                     Image(
-                        painter = painterResource(zodiacDrawable(oldAnimal, compact = true)),
+                        bitmap = aprilOldZodiac,
                         contentDescription = null,
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -622,7 +665,7 @@ private fun CalendarMonthCard(
                         alpha = alpha,
                     )
                     Image(
-                        painter = painterResource(zodiacDrawable(newAnimal, compact = false)),
+                        bitmap = assets.zodiac,
                         contentDescription = null,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -635,9 +678,8 @@ private fun CalendarMonthCard(
                     )
                 }
             } else {
-                val animalYear = remember(month) { KhmerDateDetails.fromGregorian(month.atDay(15)).animalYear }
                 Image(
-                    painter = painterResource(zodiacDrawable(animalYear, compact = false)),
+                    bitmap = assets.zodiac,
                     contentDescription = null,
                     modifier = Modifier.matchParentSize().padding(16.dp),
                     contentScale = ContentScale.Fit,
@@ -646,7 +688,7 @@ private fun CalendarMonthCard(
                 )
             }
             CalendarMonthBody(settings, gridEvents.any { it.kind == EventKind.CUSTOM }) {
-                MonthGrid(month, selected, today, gridEvents, settings, onSelect, onPrevious, onNext)
+                MonthGrid(month, selected, today, gridEvents, settings, assets, onSelect, onPrevious, onNext)
             }
         }
     }
@@ -687,6 +729,7 @@ private fun CalendarScreen(
                 (settings.showObservances || it.kind != EventKind.OBSERVANCE)
         }
     }
+    val monthCardAssets = rememberMonthCardAssets(month, settings.showHolyDaysInCalendar)
     CalendarContentLayout(isLandscape, isTablet, referenceCard = {
         // Personal events can add a visible legend item, but must not change column widths.
         CalendarMonthBody(settings, hasCustom = false) {
@@ -701,7 +744,7 @@ private fun CalendarScreen(
                 horizontalArrangement = Arrangement.spacedBy(CalendarColumnGap)) {
                 Column(Modifier.width(calendarWidth).fillMaxHeight().verticalScroll(calendarPaneScroll).testTag("calendar-pane-scroll")) {
                     CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
-                    CalendarMonthCard(month, selected, today, gridEvents, settings, onSelect, onPrevious, onNext)
+                    CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, onSelect, onPrevious, onNext)
                     if (isTablet) {
                         val selectedEvents = remember(selected, listEvents) { listEvents.filter { it.date == selected } }
                         val selectedInfo = remember(selected) { KhmerDateDetails.fromGregorian(selected) }
@@ -769,14 +812,14 @@ private fun CalendarScreen(
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxHeight().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(top = 4.dp, end = if (isTablet) 0.dp else 12.dp, bottom = 6.dp)) {
                     if (listEvents.isNotEmpty()) {
-                        item {
+                        item(key = "month-heading", contentType = "month-heading") {
                             Text(L.text("ui.all_events_in_month.ab923a", k, "month" to monthName(month, k), "count" to number(listEvents.size, k)), Modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
                                 fontSize = 12.readableSp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val days = listEvents.groupBy { it.date }.values.toList()
                         val todayInDays = days.any { it.first().date == today }
                         val isTodayMonth = YearMonth.from(today) == month
-                        itemsIndexed(days, key = { _, events -> events.first().date }) { index, events ->
+                        itemsIndexed(days, key = { _, events -> events.first().date }, contentType = { _, _ -> "event-day" }) { index, events ->
                             val nextDate = days.getOrNull(index + 1)?.first()?.date
                             EventDayGroup(events, settings, events.first().date == today, index == 0, index == days.lastIndex, onEvent, onOpenDateDetails,
                                 highlightBottomDivider = shouldHighlightBottomDivider(events.first().date, nextDate, today, todayInDays, isTodayMonth),
@@ -789,13 +832,14 @@ private fun CalendarScreen(
             Column(Modifier.width(contentWidth).fillMaxHeight()) {
                 CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(10.dp, 0.dp, 10.dp, 24.dp)) {
-                    item {
-                        CalendarMonthCard(month, selected, today, gridEvents, settings, onSelect, onPrevious, onNext)
+                    // A separate content type keeps the card's slot from being reused for event days.
+                    item(key = "month-card", contentType = "month-card") {
+                        CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, onSelect, onPrevious, onNext)
                     }
                     val days = listEvents.groupBy { it.date }.values.toList()
                     val todayInDays = days.any { it.first().date == today }
                     val isTodayMonth = YearMonth.from(today) == month
-                    itemsIndexed(days, key = { _, events -> events.first().date }) { index, events ->
+                    itemsIndexed(days, key = { _, events -> events.first().date }, contentType = { _, _ -> "event-day" }) { index, events ->
                         val nextDate = days.getOrNull(index + 1)?.first()?.date
                         EventDayGroup(events, settings, events.first().date == today, index == 0, index == days.lastIndex, onEvent, onOpenDateDetails,
                             highlightBottomDivider = shouldHighlightBottomDivider(events.first().date, nextDate, today, todayInDays, isTodayMonth),
@@ -808,7 +852,7 @@ private fun CalendarScreen(
 }
 
 @Composable
-private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, events: List<CalendarEvent>, settings: AppSettings, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, events: List<CalendarEvent>, settings: AppSettings, assets: MonthCardAssets, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
     val k = settings.khmer
     val config = LocalConfiguration.current
     val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -817,9 +861,7 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, e
     val cellHeight = calendarCellHeight()
     val firstOffset = calendarFirstDayOffset(month, settings.mondayFirst)
     val byDate = remember(events) { events.groupBy { it.date } }
-    val lunarDates = remember(month) {
-        (1..month.lengthOfMonth()).map { KhmerCalendar.fromGregorian(month.atDay(it)) }
-    }
+    val lunarDates = assets.lunarDates
     BoxWithConstraints(Modifier.testTag("month-grid").pointerInput(month) {
         var drag = 0f
         detectHorizontalDragGestures(onDragStart = { drag = 0f }, onHorizontalDrag = { change, amount -> change.consume(); drag += amount }, onDragEnd = {
@@ -827,7 +869,8 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, e
         })
     }) {
         val density = LocalDensity.current
-        val cellAvailableWidth = maxWidth / 7 - CalendarCellPadding * 2
+        val gridWidth = maxWidth
+        val cellAvailableWidth = gridWidth / 7 - CalendarCellPadding * 2
         val cellAvailableWidthPx = with(density) { cellAvailableWidth.toPx() }
         val baseMarkSize = when {
             isTablet && isLandscape -> 8.25.dp
@@ -845,7 +888,7 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, e
         val maxGridMarkSize = ((cellAvailableWidth - cornerSafeInset * 2 - markSpacing * 2) / 3).coerceAtLeast(0.dp)
         val markSize = minOf(baseMarkSize * markScale, maxGridMarkSize)
         val markRowHeight = markSize + 0.5.dp
-        val lunarMeasurer = rememberTextMeasurer()
+        val lunarMeasurer = assets.measurer
         val lunarFontSize = (if (isPhoneLandscape) 7 else 9).readableSp
         val lunarLineHeight = (if (isPhoneLandscape) 9 else 10).readableSp
         val lunarTextStyle = LocalTextStyle.current.copy(fontSize = lunarFontSize, lineHeight = lunarLineHeight)
@@ -860,7 +903,7 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, e
             }
         }
         Column {
-            CalendarWeekdayHeader(settings)
+            CalendarWeekdayHeader(settings, availableWidth = gridWidth, measurer = assets.measurer)
             repeat(calendarWeekCount(month, settings.mondayFirst)) { week ->
                 Row(Modifier.fillMaxWidth()) {
                     repeat(7) { column ->
@@ -892,8 +935,9 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, e
                                     .height(cellHeight),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (settings.showHolyDaysInCalendar && lunar.isHolyDay) {
-                                    Image(painterResource(holyDayLotusDrawable(lunar)), contentDescription = null,
+                                val lotus = if (settings.showHolyDaysInCalendar && lunar.isHolyDay) assets.lotus(lunar) else null
+                                if (lotus != null) {
+                                    Image(lotus, contentDescription = null,
                                         modifier = Modifier.matchParentSize().padding(1.dp).scale(if (isPhoneLandscape) 0.90f else 1.0f), contentScale = ContentScale.Fit, alpha = 0.30f)
                                 }
                                 Column(Modifier.fillMaxWidth().offset(y = if (isPhoneLandscape) (-0.5).dp else (-1.0).dp).padding(vertical = if (isLandscape) 0.dp else 0.5.dp),

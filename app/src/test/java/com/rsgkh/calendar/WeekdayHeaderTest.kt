@@ -1,12 +1,13 @@
 // Copyright (c) 2026 RSG-KH | Apache-2.0 License
 package com.rsgkh.calendar
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.rsgkh.calendar.data.AppSettings
@@ -44,13 +46,21 @@ class WeekdayHeaderTest {
         val settings = mutableStateOf(AppSettings())
         val width = mutableStateOf(320.dp)
         val family = mutableStateOf(FontFamily.Default)
+        // The month grid passes its measured width and a shared measurer instead of letting the header measure itself.
+        val gridPath = mutableStateOf(false)
+        var selfMeasured: Pair<List<Rect>, Float>? = null
         lateinit var density: Density
         compose.setContent {
             CalendarTheme(settings.value) {
                 density = LocalDensity.current
+                val sharedMeasurer = rememberTextMeasurer(cacheSize = 72)
                 ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = family.value)) {
-                    Box(Modifier.width(width.value).testTag("headings")) {
-                        CalendarWeekdayHeader(settings.value)
+                    BoxWithConstraints(Modifier.width(width.value).testTag("headings")) {
+                        if (gridPath.value) {
+                            CalendarWeekdayHeader(settings.value, availableWidth = maxWidth, measurer = sharedMeasurer)
+                        } else {
+                            CalendarWeekdayHeader(settings.value)
+                        }
                     }
                 }
             }
@@ -58,14 +68,16 @@ class WeekdayHeaderTest {
         for (font in listOf(FontFamily.Default, FontFamily.Serif, FontFamily.Monospace)) {
             for (khmer in listOf(false, true)) for (mondayFirst in listOf(false, true)) {
                 for (longNames in listOf(false, true)) for (scale in listOf(FontScale.PERCENT_80, FontScale.PERCENT_150)) {
-                    for (rowWidth in listOf(240.dp, 320.dp, 600.dp)) {
+                    // Each width runs the self-measuring path first, then compares the grid path against it.
+                    for (rowWidth in listOf(240.dp, 320.dp, 600.dp)) for (useGridPath in listOf(false, true)) {
                         compose.runOnIdle {
                             family.value = font
                             width.value = rowWidth
+                            gridPath.value = useGridPath
                             settings.value = settings.value.copy(khmer = khmer, mondayFirst = mondayFirst,
                                 showLongerWeekdayNames = longNames, fontScale = scale)
                         }
-                        val context = "$font khmer=$khmer monday=$mondayFirst long=$longNames scale=$scale width=$rowWidth"
+                        val context = "$font khmer=$khmer monday=$mondayFirst long=$longNames scale=$scale width=$rowWidth gridPath=$useGridPath"
                         val row = compose.onNodeWithTag("headings").fetchSemanticsNode().boundsInRoot
                         val days = if (mondayFirst) (1..7).toList() else listOf(7, 1, 2, 3, 4, 5, 6)
                         val sizes = mutableListOf<Float>()
@@ -84,8 +96,16 @@ class WeekdayHeaderTest {
                             }
                         }
                         assertEquals("Headings must share a size: $context", 1, sizes.distinct().size)
+                        assertEquals("Portrait header bottom padding: $context",
+                            bounds.maxOf { it.bottom } + with(density) { 8.dp.roundToPx() }, row.bottom, 0.01f)
                         bounds.zipWithNext().forEach { (left, right) ->
                             assertTrue("Headings too close: $context", right.left - left.right >= with(density) { 4.dp.toPx() })
+                        }
+                        val result = bounds to sizes.first()
+                        if (useGridPath) {
+                            assertEquals("Both header paths must lay out identically: $context", selfMeasured, result)
+                        } else {
+                            selfMeasured = result
                         }
                     }
                 }
