@@ -36,19 +36,54 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlinx.coroutines.launch
 import androidx.compose.material3.R as MaterialR
+
+internal fun eventPickerLocale(khmer: Boolean): Locale =
+    Locale.forLanguageTag(if (khmer) "km-KH-u-nu-latn" else "en-US")
+
+@Composable internal fun rememberEventDatePickerState(
+    khmer: Boolean,
+    initialSelectedDateMillis: Long? = null,
+    initialDisplayedMonthMillis: Long? = initialSelectedDateMillis,
+    yearRange: IntRange = 1800..2200,
+    selectableDates: SelectableDates = DatePickerDefaults.AllDates,
+): DatePickerState {
+    val locale = remember(khmer) { eventPickerLocale(khmer) }
+    return remember(locale, yearRange, selectableDates) {
+        DatePickerState(
+            locale = locale,
+            initialSelectedDateMillis = initialSelectedDateMillis,
+            initialDisplayedMonthMillis = initialDisplayedMonthMillis,
+            yearRange = yearRange,
+            selectableDates = selectableDates,
+        )
+    }
+}
 
 /** Material's weekday row always uses NARROW_STANDALONE, which duplicates Khmer labels.
  * Keep its state, localized header and numeric input; supply a calendar with readable weekdays.
  */
 @Composable internal fun EventDatePicker(state: DatePickerState, khmer: Boolean) {
-    if (!khmer || state.displayMode == DisplayMode.Input) {
-        DatePicker(state)
-        return
-    }
     val colors = DatePickerDefaults.colors()
     val formatter = remember { DatePickerDefaults.dateFormatter() }
+    if (!khmer || state.displayMode == DisplayMode.Input) {
+        DatePicker(
+            state = state,
+            dateFormatter = formatter,
+            colors = colors,
+            headline = {
+                EventDatePickerHeadline(
+                    state = state,
+                    formatter = formatter,
+                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp),
+                    contentColor = colors.headlineContentColor,
+                )
+            },
+        )
+        return
+    }
     var choosingYear by rememberSaveable { mutableStateOf(false) }
     val firstMonth = remember(state.yearRange) { YearMonth.of(state.yearRange.first, 1) }
     val initialMonth = YearMonth.from(Instant.ofEpochMilli(state.displayedMonthMillis).atZone(ZoneOffset.UTC))
@@ -67,8 +102,7 @@ import androidx.compose.material3.R as MaterialR
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             ProvideTextStyle(MaterialTheme.typography.headlineLarge) {
-                DatePickerDefaults.DatePickerHeadline(state.selectedDateMillis, state.displayMode,
-                    formatter, Modifier.weight(1f), colors.headlineContentColor)
+                EventDatePickerHeadline(state, formatter, Modifier.weight(1f), colors.headlineContentColor)
             }
             val inputLabel = stringResource(MaterialR.string.m3c_date_picker_switch_to_input_mode)
             IconButton(onClick = { state.displayMode = DisplayMode.Input },
@@ -203,6 +237,42 @@ import androidx.compose.material3.R as MaterialR
             }
         }
     }
+}
+
+@Composable private fun EventDatePickerHeadline(
+    state: DatePickerState,
+    formatter: DatePickerFormatter,
+    modifier: Modifier,
+    contentColor: Color,
+) {
+    val formatted = formatter.formatDate(state.selectedDateMillis, state.locale)
+    val verbose = formatter.formatDate(state.selectedDateMillis, state.locale, forContentDescription = true)
+        ?: when (state.displayMode) {
+            DisplayMode.Picker -> stringResource(MaterialR.string.m3c_date_picker_no_selection_description)
+            DisplayMode.Input -> stringResource(MaterialR.string.m3c_date_input_no_input_description)
+            else -> ""
+        }
+    val headlineText = formatted ?: when (state.displayMode) {
+        DisplayMode.Picker -> stringResource(MaterialR.string.m3c_date_picker_headline)
+        DisplayMode.Input -> stringResource(MaterialR.string.m3c_date_input_headline)
+        else -> ""
+    }
+    val headlineDescription = stringResource(
+        when (state.displayMode) {
+            DisplayMode.Picker -> MaterialR.string.m3c_date_picker_headline_description
+            else -> MaterialR.string.m3c_date_input_headline_description
+        },
+        verbose,
+    )
+    Text(
+        text = headlineText,
+        modifier = modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = headlineDescription
+        },
+        color = contentColor,
+        maxLines = 1,
+    )
 }
 
 private fun LocalDate.utcMillis() = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()

@@ -34,7 +34,8 @@ internal fun SavedLocationChips(
     val gap = 6.dp
     FlowRow(
         modifier = Modifier.fillMaxWidth().heightIn(max = rowHeight * 3 + gap * 2)
-            .testTag("saved-location-chips").verticalScrollbar(scroll).verticalScroll(scroll)
+            .testTag("saved-location-chips").verticalScrollbar(scroll)
+            .verticalScroll(scroll, enabled = scroll.maxValue > 0)
             .padding(end = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
         verticalArrangement = Arrangement.spacedBy(gap),

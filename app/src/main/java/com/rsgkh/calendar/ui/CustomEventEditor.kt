@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,7 +29,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import java.util.Locale
 import java.util.UUID
 
 @Composable internal fun CustomEventEditor(existing: CustomEvent?, initialDate: LocalDate, k: Boolean, timeZone: TodayTimeZone,
@@ -93,7 +93,7 @@ import java.util.UUID
         }
     }
     if (datePicker) EventDatePickerLocale(k) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = (date ?: initialDate).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), yearRange = 1800..2200)
+        val state = rememberEventDatePickerState(k, initialSelectedDateMillis = (date ?: initialDate).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), yearRange = 1800..2200)
         val pickerScrollState = rememberScrollState()
         CalendarDatePickerDialog(onDismissRequest = { datePicker = false }, confirmButton = {
             TextButton(enabled = state.selectedDateMillis != null, onClick = {
@@ -115,7 +115,7 @@ import java.util.UUID
             override fun isSelectableDate(utcTimeMillis: Long) = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() >= minimum
             override fun isSelectableYear(year: Int) = year >= minimum.year
         } }
-        val state = rememberDatePickerState(initialSelectedDateMillis = selected?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
+        val state = rememberEventDatePickerState(k, initialSelectedDateMillis = selected?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
             initialDisplayedMonthMillis = (selected ?: minimum).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             yearRange = 1800..2200, selectableDates = selectable)
         val scroll = rememberScrollState()
@@ -138,7 +138,7 @@ import java.util.UUID
     val localizedConfiguration = remember(configuration, k) {
         Configuration(configuration).apply {
             // Keep numeric entry compatible with the date/time fields and numeric keyboards.
-            setLocale(Locale.forLanguageTag(if (k) "km-KH-u-nu-latn" else "en-US"))
+            setLocale(eventPickerLocale(k))
         }
     }
     val localizedContext = remember(context, localizedConfiguration) {
@@ -147,6 +147,7 @@ import java.util.UUID
     CompositionLocalProvider(
         LocalContext provides localizedContext,
         LocalConfiguration provides localizedConfiguration,
+        LocalResources provides localizedContext.resources,
         content = content
     )
 }
