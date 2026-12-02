@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private val preferences by lazy { AppPreferences(this) }
     private var revision by mutableIntStateOf(0)
     private var customRevision by mutableIntStateOf(0)
+    private var hasResumed = false
     private var openDateRequest by mutableStateOf<Pair<LocalDate, Long>?>(null)
     private var openWidgetEventRequest by mutableStateOf<com.rsgkh.calendar.widgets.WidgetEventRequest?>(null)
     private var awaitingNotificationPermission = false
@@ -157,7 +158,8 @@ class MainActivity : ComponentActivity() {
                 preferences.write(preferences.read().copy(notificationsEnabled = true))
             }
         }
-        customRevision++
+        if (hasResumed) customRevision++
+        hasResumed = true
         changed()
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); readDateIntent(intent) }

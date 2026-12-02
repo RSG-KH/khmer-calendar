@@ -334,13 +334,19 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
             FontScale.PERCENT_150 -> 1.20f
             else -> 1f
         }
+        var eventsSearchFabVisible by remember { mutableStateOf(false) }
         val eventsFabVisible = page == 1 && !creating && editingId == null
+        val snackbarBottomPadding = when {
+            !eventsFabVisible -> 0.dp
+            eventsSearchFabVisible -> 144.dp
+            else -> 80.dp
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
                 SnackbarHost(
                     customEventsSnackbarHost,
-                    modifier = if (eventsFabVisible) Modifier.padding(bottom = 80.dp) else Modifier,
+                    modifier = if (snackbarBottomPadding > 0.dp) Modifier.padding(bottom = snackbarBottomPadding) else Modifier,
                 )
             },
             // Keep system-bar spacing without reserving a strip for the camera cutout.
@@ -446,7 +452,7 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
                     1 -> EventsScreen(settings, today, eventYear, allCustom, customFocus, { eventYear = it }, { detail = it }, {
                         selectedText = it.toString()
                         dateDetailText = it.toString()
-                    }, { creating = true })
+                    }, { creating = true }) { eventsSearchFabVisible = it }
                     else -> SettingsScreen(settings, onSettings, notificationAccess, onOpenNotificationSettings, onAllowExact)
                 }
             }
@@ -943,7 +949,7 @@ private fun matchesEventFilter(kind: EventKind, filter: Int): Boolean = when (fi
 }
 
 @Composable
-private fun EventsScreen(settings: AppSettings, today: LocalDate, year: Int, custom: List<CalendarEvent>, customFocus: Int, onYear: (Int) -> Unit, onEvent: (CalendarEvent) -> Unit, onOpenDateDetails: (LocalDate) -> Unit, onAdd: () -> Unit) {
+private fun EventsScreen(settings: AppSettings, today: LocalDate, year: Int, custom: List<CalendarEvent>, customFocus: Int, onYear: (Int) -> Unit, onEvent: (CalendarEvent) -> Unit, onOpenDateDetails: (LocalDate) -> Unit, onAdd: () -> Unit, onSearchFabVisible: (Boolean) -> Unit = {}) {
     val k = settings.khmer
     var query by rememberSaveable(customFocus) { mutableStateOf("") }
     var filter by rememberSaveable(customFocus) { mutableIntStateOf(if (customFocus > 0) 4 else 0) }
@@ -954,6 +960,8 @@ private fun EventsScreen(settings: AppSettings, today: LocalDate, year: Int, cus
     val searchFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val searchScrolledPast by remember { derivedStateOf { eventsListState.firstVisibleItemIndex >= 2 } }
+    LaunchedEffect(searchScrolledPast) { onSearchFabVisible(searchScrolledPast) }
+    DisposableEffect(Unit) { onDispose { onSearchFabVisible(false) } }
     LaunchedEffect(filter) { if (filter == 4) filterScroll.scrollTo(0) }
     LaunchedEffect(settings.showHolyDaysInEvents) { if (!settings.showHolyDaysInEvents && filter == 3) filter = 0 }
     LaunchedEffect(settings.showObservances) { if (!settings.showObservances && filter == 2) filter = 0 }

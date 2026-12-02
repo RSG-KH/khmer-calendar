@@ -72,6 +72,9 @@ class MainActivityStorageFailureTest {
         val today = settings.todayTimeZone.today()
         val anotherDay = today.withDayOfMonth(if (today.dayOfMonth == 1) 2 else 1)
         compose.onNodeWithTag("calendar-cell-$anotherDay").performClick().assertIsSelected()
+        compose.onNodeWithTag("date-details-title").assertIsDisplayed()
+        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithTag("date-details-title").assertDoesNotExist()
         assertTrue("A failed open must preserve the database path", database.isDirectory)
         assertTrue("A failed open must not write into the obstruction", database.listFiles()!!.isEmpty())
 

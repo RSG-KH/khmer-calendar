@@ -64,6 +64,13 @@ class PersonalEventRecoveryUiTest {
         val retryBounds = compose.onNodeWithText(L.text("ui.retry", false)).getUnclippedBoundsInRoot()
         val addBounds = compose.onNodeWithTag("add-event").getUnclippedBoundsInRoot()
         assertTrue("Retry snackbar overlapped the add-event FAB", retryBounds.bottom <= addBounds.top)
+        compose.onNodeWithTag("events-scroll").performScrollToIndex(5)
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithTag("search-events-fab").fetchSemanticsNodes().isNotEmpty()
+        }
+        val scrolledRetryBounds = compose.onNodeWithText(L.text("ui.retry", false)).getUnclippedBoundsInRoot()
+        val searchBounds = compose.onNodeWithTag("search-events-fab").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Retry snackbar overlapped the search-events FAB", scrolledRetryBounds.bottom <= searchBounds.top)
 
         compose.runOnIdle { khmer.value = true }
         compose.onNodeWithText(L.text("personal_events.unavailable", false)).assertDoesNotExist()
