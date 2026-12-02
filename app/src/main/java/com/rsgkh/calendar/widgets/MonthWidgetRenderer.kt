@@ -215,7 +215,7 @@ internal object MonthWidgetRenderer {
             widgetText(item.marker, item.symbol, markerSize * scale, colors[index])
             widgetText(item.label, L.text(item.translationKey, strings.khmer), labelSize, palette.secondary)
             setViewLayoutMargin(item.container, RemoteViews.MARGIN_START,
-                if (index == 0) 0f else gap, TypedValue.COMPLEX_UNIT_DIP)
+                if (index == visible.indexOf(true)) 0f else gap, TypedValue.COMPLEX_UNIT_DIP)
         }
     }
 

@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.rsgkh.calendar.widgets
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.descendants
@@ -309,5 +313,31 @@ class MonthWidgetMarkerAlignmentTest {
         check(april, 5, true)
         host.reapply(views(august))
         check(august, 6, false)
+    }
+
+    @Test
+    fun fourSizeParcelRoundTripRetainsMonthCellsAndLegendSpacing() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = AppSettings(khmer = false, widgetShowHolidays = false)
+        val snapshot = collectionSnapshot(LocalDate.of(2026, 11, 2), settings, items = { emptyList() })
+        val sizes = arrayListOf(SizeF(238f, 196f), SizeF(320f, 270f), SizeF(360f, 310f), SizeF(520f, 260f))
+        val options = Bundle().apply { putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes) }
+        val builtSizes = mutableListOf<SizeF>()
+        val views = buildSizedRemoteViews(context, options, 238f, 196f) { width, height ->
+            builtSizes += SizeF(width, height)
+            MonthWidgetRenderer.build(context, snapshot, 29, width, height)
+        }
+        assertEquals(sizes, builtSizes)
+
+        val roundTripped = views.withParcel { parcel ->
+            assertTrue("Four Month layouts use ${parcel.dataSize()} bytes", parcel.dataSize() < 512 * 1024)
+            RemoteViews.CREATOR.createFromParcel(parcel)
+        }
+        val root = NativeWidgetTestHost(context, roundTripped, 238, 196).root
+        assertEquals(30, root.descendants.count { it.id == R.id.month_cell })
+        assertEquals(View.GONE, root.findViewById<View>(R.id.month_legend_holiday).visibility)
+        val firstVisible = root.findViewById<View>(R.id.month_legend_holy)
+        assertEquals(View.VISIBLE, firstVisible.visibility)
+        assertEquals(0, (firstVisible.layoutParams as ViewGroup.MarginLayoutParams).marginStart)
     }
 }

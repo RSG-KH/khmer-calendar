@@ -10,6 +10,7 @@ import com.rsgkh.calendar.R
 import com.rsgkh.calendar.data.CalendarEvent
 import com.rsgkh.calendar.data.DateBasis
 import com.rsgkh.calendar.data.EventKind
+import com.rsgkh.calendar.data.FontScale
 import com.rsgkh.calendar.notifications.EventNotifications
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -127,21 +128,34 @@ class ProductivityWidgetLayoutTest {
 
     @Test fun shortLandscapeGivesBothEventListsAFullyVisibleRow() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val snapshot = collectionSnapshot()
-        val views = ProductivityWidgetRenderer.build(context, snapshot, 102, 620f, 84f)
-        val host = NativeWidgetTestHost(context, views, 620, 84)
-        val today = host.root.findViewById<View>(R.id.productivity_today_card)
-        val tomorrow = host.root.findViewById<View>(R.id.productivity_tomorrow_card)
-        assertEquals(today.top, tomorrow.top)
-        assertTrue(tomorrow.left > today.left)
-        for ((id, day) in listOf(R.id.productivity_today_list to snapshot.current,
-            R.id.productivity_tomorrow_list to snapshot.tomorrow)) {
-            val list = host.root.findViewById<ListView>(id)
-            val row = list.getChildAt(0)
-            assertTrue("${day.date} list is ${list.height}px but its row is ${row.height}px",
-                list.height > 0 && row.height <= list.height)
-            host.tapRow(list, 0)
-            assertWidgetLaunch(context, day.date, day.items.single().eventId)
+        val initial = collectionSnapshot()
+        val density = context.resources.displayMetrics.density
+        data class Case(val width: Int, val height: Int, val scale: FontScale)
+        val cases = listOf(
+            Case(620, 84, FontScale.PERCENT_100),
+            Case(420, 122, FontScale.PERCENT_100),
+            Case(400, 122, FontScale.PERCENT_150),
+        )
+        for (case in cases) {
+            val snapshot = initial.copy(settings = initial.settings.copy(widgetFontScale = case.scale))
+            val views = ProductivityWidgetRenderer.build(context, snapshot, 102, case.width.toFloat(), case.height.toFloat())
+            val host = NativeWidgetTestHost(context, views, case.width, case.height)
+            val today = host.root.findViewById<View>(R.id.productivity_today_card)
+            val tomorrow = host.root.findViewById<View>(R.id.productivity_tomorrow_card)
+            assertEquals("$case", View.GONE, host.root.findViewById<View>(R.id.productivity_details).visibility)
+            assertEquals("$case", today.top, tomorrow.top)
+            assertTrue("$case: Tomorrow should be beside Today", tomorrow.left >= today.right)
+            for ((id, day) in listOf(R.id.productivity_today_list to snapshot.current,
+                R.id.productivity_tomorrow_list to snapshot.tomorrow)) {
+                val list = host.root.findViewById<ListView>(id)
+                assertEquals("$case: ${day.date}", View.VISIBLE, list.visibility)
+                assertTrue("$case: ${day.date} list is only ${list.width / density}dp wide", list.width >= 90 * density)
+                val row = requireNotNull(list.getChildAt(0)) { "$case: ${day.date} has no visible row" }
+                assertTrue("$case: ${day.date} row bottom is ${row.bottom}px in a ${list.height}px list",
+                    row.height > 0 && row.bottom <= list.height)
+                host.tapRow(list, 0)
+                assertWidgetLaunch(context, day.date, day.items.single().eventId)
+            }
         }
     }
 

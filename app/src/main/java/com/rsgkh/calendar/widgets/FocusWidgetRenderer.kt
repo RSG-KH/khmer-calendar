@@ -73,6 +73,7 @@ internal object FocusWidgetRenderer {
 
             widgetHeight(R.id.focus_header_gap, sectionGap)
             widgetHeight(R.id.focus_footer_gap, sectionGap)
+            widgetVisible(R.id.focus_footer_gap, showFooter)
             widgetVisible(R.id.focus_today_empty, day.items.isEmpty())
             widgetVisible(R.id.focus_today_list, day.items.isNotEmpty())
             widgetText(R.id.focus_today_empty, "📅  " + strings(R.string.widget_no_events), 13.5f * scale, palette.text)

@@ -14,19 +14,22 @@ import kotlinx.coroutines.sync.withLock
 
 internal object WidgetLegacyCleanup {
     private const val SESSION_WORKER_TAG = "androidx.glance.session.SessionWorker"
+    private const val ASYNC_REQUEST_WORKER_TAG = "androidx.glance.appwidget.AsyncRequestWorker"
     private const val MARKER = "glance-widget-cleanup-v1"
     private val lock = Mutex()
     private val widgetState = Regex("appWidget-[0-9]+\\.preferences_pb|appWidgetLayout-[0-9]+")
 
-    suspend fun run(context: Context, cancelSessions: suspend () -> Unit = {
-        WorkManager.getInstance(context).cancelAllWorkByTag(SESSION_WORKER_TAG).await()
+    suspend fun run(context: Context, cancelLegacyWork: suspend () -> Unit = {
+        val workManager = WorkManager.getInstance(context)
+        workManager.cancelAllWorkByTag(SESSION_WORKER_TAG).await()
+        workManager.cancelAllWorkByTag(ASYNC_REQUEST_WORKER_TAG).await()
     }): Unit = lock.withLock {
         try {
             // A restored copy of the old widget state needs its own cleanup.
             val marker = File(context.noBackupFilesDir, MARKER)
             if (marker.isFile) return@withLock
 
-            cancelSessions()
+            cancelLegacyWork()
             val dataStore = File(context.filesDir, "datastore")
             if (dataStore.exists()) {
                 val legacyManagerState = "GlanceAppWidgetManager-${context.packageName}.preferences_pb"

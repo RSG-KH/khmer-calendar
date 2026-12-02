@@ -29,7 +29,8 @@ internal object ProductivityWidgetRenderer {
         val details = snapshot.details
         val lunar = details?.lunar
 
-        val showDetailsList = widthDp >= 330f && heightDp >= 120f
+        val shortLayout = widthDp >= 400f && heightDp < 125f
+        val showDetailsList = !shortLayout && widthDp >= 330f && heightDp >= 120f
         val scaledWidth = scale.coerceAtLeast(1f)
         val compactWidth = ((if (widthDp > 0f) widthDp - 24f else 334f) * 0.36f)
             .coerceIn(0f, 105f * scaledWidth)
@@ -51,7 +52,6 @@ internal object ProductivityWidgetRenderer {
         val density = context.resources.displayMetrics.density
         val timezoneHorizontalPadding = ((if (emojiOnly) 6 else 8) * density).roundToInt()
         val timezoneVerticalPadding = (3 * density).roundToInt()
-        val shortLayout = widthDp >= 400f && heightDp < 125f
 
         val weekday = CalendarWords.weekday(date.dayOfWeek.value, strings.khmer, style = "short")
         val month = CalendarWords.month(date.monthValue, strings.khmer, short = true)

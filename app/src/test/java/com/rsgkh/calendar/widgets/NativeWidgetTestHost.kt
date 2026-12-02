@@ -27,7 +27,7 @@ internal class NativeWidgetTestHost(
     private val context: Context,
     views: RemoteViews,
     private val widthDp: Int,
-    private val heightDp: Int,
+    private var heightDp: Int,
 ) {
     private val host = AppWidgetHostView(context)
 
@@ -39,8 +39,9 @@ internal class NativeWidgetTestHost(
         layout()
     }
 
-    fun reapply(views: RemoteViews) {
+    fun reapply(views: RemoteViews, heightDp: Int = this.heightDp) {
         views.reapply(context, root)
+        this.heightDp = heightDp
         layout()
     }
 

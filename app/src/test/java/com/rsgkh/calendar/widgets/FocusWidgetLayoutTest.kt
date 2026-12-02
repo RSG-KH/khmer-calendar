@@ -59,6 +59,22 @@ class FocusWidgetLayoutTest {
         }
     }
 
+    @Test fun tightHeightHidesBothFooterAndGapUntilTheyFit() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val initial = collectionSnapshot()
+        val largeText = initial.copy(settings = initial.settings.copy(widgetFontScale = FontScale.PERCENT_150))
+        fun views(snapshot: WidgetSnapshot) = FocusWidgetRenderer.build(context, snapshot, 101, 280f, 140f)
+        val host = NativeWidgetTestHost(context, views(largeText), 280, 140)
+        val footer = host.root.findViewById<View>(R.id.focus_footer)
+        val gap = host.root.findViewById<View>(R.id.focus_footer_gap)
+        assertEquals(View.GONE, footer.visibility)
+        assertEquals(View.GONE, gap.visibility)
+
+        host.reapply(views(initial))
+        assertEquals(View.VISIBLE, footer.visibility)
+        assertEquals(View.VISIBLE, gap.visibility)
+    }
+
     @Test fun focusAndProductivityWidgetsRenderExpectedMoonPhaseEmoji() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cases = listOf(

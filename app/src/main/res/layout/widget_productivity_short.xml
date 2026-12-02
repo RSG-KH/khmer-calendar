@@ -37,7 +37,7 @@
 
             <include layout="@layout/widget_productivity_date_card" />
 
-            <!-- Share width with the date card, split the remaining height between two scroll viewports. -->
+            <!-- Share width with the date card, split the remaining width between two scroll viewports. -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
