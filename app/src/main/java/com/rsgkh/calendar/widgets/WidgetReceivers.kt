@@ -41,13 +41,57 @@ abstract class CalendarWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-class FocusWidgetReceiver : CalendarWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = FocusWidget()
+abstract class NativeCalendarWidgetReceiver : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        refresh(context) { appContext ->
+            WidgetUpdater.ensureScheduled(appContext)
+            WidgetUpdater.refreshIds(appContext, appWidgetIds.asIterable())
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager,
+        appWidgetId: Int, newOptions: Bundle) {
+        refresh(context) { appContext -> WidgetUpdater.refreshOne(appContext, appWidgetId) }
+    }
+
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        val manager = AppWidgetManager.getInstance(context)
+        newWidgetIds.forEach { id ->
+            manager.updateAppWidgetOptions(id, Bundle().apply {
+                putBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true)
+            })
+        }
+        WidgetUpdater.requestUpdate(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        WidgetUpdater.stopIfUnused(context)
+    }
+
+    private fun refresh(context: Context, update: suspend (Context) -> Unit) {
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                withTimeout(7_000) { update(appContext) }
+            } catch (_: TimeoutCancellationException) {
+                Log.w("CalendarWidgets", "Native widget refresh timed out")
+                WidgetUpdater.requestUpdate(appContext)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("CalendarWidgets", "Native widget refresh failed: ${error.javaClass.simpleName}")
+                WidgetUpdater.requestUpdate(appContext)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
 }
 
-class ProductivityWidgetReceiver : CalendarWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = ProductivityWidget()
-}
+class FocusWidgetReceiver : NativeCalendarWidgetReceiver()
+
+class ProductivityWidgetReceiver : NativeCalendarWidgetReceiver()
 
 class MonthWidgetReceiver : CalendarWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MonthWidget()

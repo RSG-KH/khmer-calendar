@@ -60,7 +60,7 @@ internal fun resolveAnimalAlpha(context: Context, snapshot: WidgetSnapshot): Flo
     return if (isDark) 0.08f else 0.09f
 }
 
-private fun animalEmoji(year: Int): String = when (Math.floorMod(year, 12)) {
+internal fun animalEmoji(year: Int): String = when (Math.floorMod(year, 12)) {
     0 -> "🐀"
     1 -> "🐂"
     2 -> "🐅"
@@ -1070,7 +1070,7 @@ internal fun WText(
     )
 }
 
-private fun daySummary(day: WidgetDay, s: WidgetStrings): String = when {
+internal fun daySummary(day: WidgetDay, s: WidgetStrings): String = when {
     !day.supported -> s(R.string.widget_unsupported_date)
     day.unavailable -> s(R.string.widget_events_unavailable)
     day.eventCount == 0 -> s(R.string.widget_no_events)

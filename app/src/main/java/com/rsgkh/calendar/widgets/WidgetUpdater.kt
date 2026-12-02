@@ -105,25 +105,20 @@ object WidgetUpdater {
             .flatMap { manager.getAppWidgetIds(ComponentName(context, it)).toList() }
     }
 
-    internal fun widgetForId(context: Context, id: Int): CalendarHomeWidget? {
-        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider ?: return null
-        return when (provider) {
-            ComponentName(context, FocusWidgetReceiver::class.java) -> FocusWidget()
-            ComponentName(context, ProductivityWidgetReceiver::class.java) -> ProductivityWidget()
-            ComponentName(context, MonthWidgetReceiver::class.java) -> MonthWidget()
-            ComponentName(context, GlanceWidgetReceiver::class.java) -> GlanceWidget()
-            else -> null
-        }
-    }
-
     internal suspend fun refreshOne(context: Context, id: Int) = renderLock.withLock {
         if (!AppPreferences(context).read().widgetsEnabled) return@withLock
         val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider ?: return@withLock
-        if (provider == ComponentName(context, PlannerWidgetReceiver::class.java)) {
-            PlannerWidgetRenderer.update(context, id)
-            return@withLock
+        val widget = when (provider) {
+            ComponentName(context, FocusWidgetReceiver::class.java) ->
+                return@withLock FocusWidgetRenderer.update(context, id)
+            ComponentName(context, ProductivityWidgetReceiver::class.java) ->
+                return@withLock ProductivityWidgetRenderer.update(context, id)
+            ComponentName(context, PlannerWidgetReceiver::class.java) ->
+                return@withLock PlannerWidgetRenderer.update(context, id)
+            ComponentName(context, MonthWidgetReceiver::class.java) -> MonthWidget()
+            ComponentName(context, GlanceWidgetReceiver::class.java) -> GlanceWidget()
+            else -> return@withLock
         }
-        val widget = widgetForId(context, id) ?: return@withLock
         val manager = GlanceAppWidgetManager(context)
         val glanceId = try {
             manager.getGlanceIdBy(id)
@@ -134,9 +129,11 @@ object WidgetUpdater {
         widget.update(context, glanceId)
     }
 
-    internal suspend fun refreshAll(context: Context) {
+    internal suspend fun refreshAll(context: Context) = refreshIds(context, installedIds(context))
+
+    internal suspend fun refreshIds(context: Context, ids: Iterable<Int>) {
         var firstFailure: Exception? = null
-        installedIds(context).forEach { id ->
+        ids.forEach { id ->
             try {
                 refreshOne(context, id)
             } catch (cancelled: CancellationException) {

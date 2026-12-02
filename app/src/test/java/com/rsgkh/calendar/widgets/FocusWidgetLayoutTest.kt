@@ -1,29 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.rsgkh.calendar.widgets
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Bundle
+import android.util.SizeF
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.ListView
+import android.widget.RemoteViews
 import android.widget.TextView
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
-import androidx.glance.GlanceId
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.compose
-import androidx.glance.appwidget.provideContent
 import androidx.test.core.app.ApplicationProvider
-import com.rsgkh.calendar.data.AppSettings
+import com.rsgkh.calendar.R
 import com.rsgkh.calendar.data.EventKind
 import com.rsgkh.calendar.data.FontScale
-import com.rsgkh.calendar.domain.KhmerDateDetails
 import java.time.LocalDate
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,16 +26,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [31, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FocusWidgetLayoutTest {
-    @Test fun resizingAndFontScalingKeepTodaysEventsReadable() = runBlocking {
+    @Test fun resizingAndFontScalingKeepTodaysEventsReadable() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
-        val date = LocalDate.of(2026, 10, 10)
-        fun day(offset: Long) = WidgetDay(date.plusDays(offset),
-            listOf(WidgetItem("Meeting", "09:00", EventKind.CUSTOM, "meeting:$offset")), 1)
-        val baseSnapshot = WidgetSnapshot(AppSettings(), date, KhmerDateDetails.fromGregorian(date),
-            day(-1), day(0), day(1), null)
+        val baseSnapshot = collectionSnapshot()
         data class Case(val height: Int, val scale: FontScale, val systemScale: Float, val listCount: Int)
         val cases = listOf(
             Case(140, FontScale.PERCENT_100, 1f, 3),
@@ -56,17 +47,9 @@ class FocusWidgetLayoutTest {
                 fontScale = case.systemScale
             })
             val snapshot = baseSnapshot.copy(settings = baseSnapshot.settings.copy(khmer = khmer, widgetFontScale = case.scale))
-            val widget = object : GlanceAppWidget() {
-                override suspend fun provideGlance(context: Context, id: GlanceId) {
-                    provideContent { FocusWidgetContent(snapshot, 0) }
-                }
-            }
-            val views = withTimeout(10_000) { widget.compose(context, size = DpSize(280.dp, case.height.dp)) }
-            val root = views.apply(context, FrameLayout(context)) as android.view.ViewGroup
+            val views = FocusWidgetRenderer.build(context, snapshot, 101, 280f, case.height.toFloat())
+            val root = NativeWidgetTestHost(context, views, 280, case.height).root
             val density = context.resources.displayMetrics.density
-            root.measure(View.MeasureSpec.makeMeasureSpec((280 * density).toInt(), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec((case.height * density).toInt(), View.MeasureSpec.EXACTLY))
-            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
             val lists = root.descendants.filterIsInstance<ListView>().toList()
             val label = "$case, khmer=$khmer"
             assertEquals(label, case.listCount, lists.size)
@@ -76,7 +59,7 @@ class FocusWidgetLayoutTest {
         }
     }
 
-    @Test fun focusAndProductivityWidgetsRenderExpectedMoonPhaseEmoji() = runBlocking {
+    @Test fun focusAndProductivityWidgetsRenderExpectedMoonPhaseEmoji() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cases = listOf(
             LocalDate.of(2026, 10, 12) to "🌒", // 1 កើត (waxing crescent)
@@ -86,24 +69,94 @@ class FocusWidgetLayoutTest {
             LocalDate.of(2026, 11, 9) to "🌑",  // 14 រោច of 29-day Assoch (new moon)
         )
         for ((date, expectedEmoji) in cases) {
-            fun day(offset: Long) = WidgetDay(date.plusDays(offset), emptyList(), 0)
-            val snapshot = WidgetSnapshot(AppSettings(), date, KhmerDateDetails.fromGregorian(date),
-                day(-1), day(0), day(1), null)
-            for ((name, render) in listOf<Pair<String, @androidx.compose.runtime.Composable () -> Unit>>(
-                "Focus" to { FocusWidgetContent(snapshot, 0) },
-                "Productivity" to { ProductivityWidgetContent(snapshot, 0) },
+            val snapshot = collectionSnapshot(date) { emptyList() }
+            for ((name, build) in listOf(
+                "Focus" to FocusWidgetRenderer::build,
+                "Productivity" to ProductivityWidgetRenderer::build,
             )) {
-                val widget = object : GlanceAppWidget() {
-                    override suspend fun provideGlance(context: Context, id: GlanceId) {
-                        provideContent { render() }
-                    }
-                }
-                val views = withTimeout(10_000) { widget.compose(context, size = DpSize(360.dp, 180.dp)) }
-                val root = views.apply(context, FrameLayout(context)) as android.view.ViewGroup
-                val texts = root.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                val views = build(context, snapshot, 101, 360f, 180f)
+                val root = NativeWidgetTestHost(context, views, 360, 180).root
+                val texts = root.descendants.filterIsInstance<TextView>()
+                    .filter { it.visibility == View.VISIBLE }.map { it.text.toString() }.toList()
                 assertTrue("$name on $date expected $expectedEmoji in $texts",
                     texts.any { it.contains(expectedEmoji) })
             }
+        }
+    }
+
+    @Test fun realCollectionsReapplyFromPopulatedToEmptyAndBack() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val initial = collectionSnapshot()
+        fun build(snapshot: WidgetSnapshot) = FocusWidgetRenderer.build(context, snapshot, 101, 300f, 280f)
+        val host = NativeWidgetTestHost(context, build(initial), 300, 280)
+        val root = host.root
+        val lists = listOf(R.id.focus_yesterday_list, R.id.focus_today_list, R.id.focus_tomorrow_list)
+            .map { root.findViewById<ListView>(it) }
+        val statuses = listOf(R.id.focus_yesterday_status, R.id.focus_today_empty, R.id.focus_tomorrow_status)
+            .map { root.findViewById<TextView>(it) }
+        assertTrue(lists.all { it.visibility == View.VISIBLE && it.count == 1 })
+        assertTrue(statuses.all { it.visibility == View.GONE })
+
+        val empty = collectionSnapshot(initial.today) { emptyList() }
+        host.reapply(build(empty.copy(yesterday = empty.yesterday.copy(unavailable = true))))
+        val strings = WidgetStrings(context, initial.settings.khmer)
+        assertTrue(lists.all { it.visibility == View.GONE && it.count == 0 })
+        assertEquals(strings(R.string.widget_events_unavailable), statuses[0].text.toString())
+        assertTrue(statuses[1].text.contains(strings(R.string.widget_no_events)))
+        assertEquals(strings(R.string.widget_no_events), statuses[2].text.toString())
+        assertTrue(statuses.all { it.visibility == View.VISIBLE })
+
+        val updated = collectionSnapshot(initial.today.plusDays(2)) { offset ->
+            listOf(WidgetItem("Updated $offset", "10:15", EventKind.CUSTOM, "new:$offset"))
+        }
+        host.reapply(build(updated))
+        assertTrue(lists.all { it.visibility == View.VISIBLE && it.count == 1 })
+        assertTrue(statuses.all { it.visibility == View.GONE })
+        lists.forEachIndexed { index, list ->
+            val offset = index - 1
+            val rowText = if (offset == 0) R.id.focus_today_event_text else R.id.focus_adjacent_event_text
+            val text = list.getChildAt(0).findViewById<TextView>(rowText).text.toString()
+            val spacing = if (offset == 0) "  " else " "
+            assertTrue(text.contains("10:15${spacing}Updated $offset"))
+            host.tapRow(list, 0)
+            assertWidgetLaunch(context, updated.today.plusDays(offset.toLong()), "new:$offset")
+        }
+    }
+
+    @Test fun sizeMapsKeepEveryRowWhenDenseCollectionsNeedASingleLayout() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        fun snapshot(count: Int) = collectionSnapshot { offset ->
+            List(count) { index ->
+                val title = ("Event $index " + "Calendar entry ".repeat(8)).take(120)
+                WidgetItem(title, "09:00", EventKind.CUSTOM, "event:$offset:$index")
+            }
+        }
+        val buckets = arrayListOf(SizeF(280f, 280f), SizeF(460f, 230f), SizeF(300f, 260f), SizeF(520f, 260f))
+        val options = Bundle().apply {
+            putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, buckets)
+        }
+        val builtSizes = mutableListOf<SizeF>()
+        fun views(snapshot: WidgetSnapshot) = buildSizedRemoteViews(context, options, 280f, 280f) { width, height ->
+            builtSizes += SizeF(width, height)
+            FocusWidgetRenderer.build(context, snapshot, 101, width, height)
+        }
+        views(snapshot(12))
+        assertEquals(buckets, builtSizes)
+
+        builtSizes.clear()
+        val count = 48
+        val sizedViews = views(snapshot(count))
+        assertEquals(buckets + buckets.first(), builtSizes)
+        val roundTripped = sizedViews.withParcel { parcel ->
+            assertTrue("Dense widget fallback uses ${parcel.dataSize()} bytes", parcel.dataSize() < 512 * 1024)
+            RemoteViews.CREATOR.createFromParcel(parcel)
+        }
+        val root = NativeWidgetTestHost(context, roundTripped, 280, 280).root
+        listOf(R.id.focus_yesterday_list, R.id.focus_today_list, R.id.focus_tomorrow_list).forEach { id ->
+            val list = root.findViewById<ListView>(id)
+            assertEquals(count, list.count)
+            assertFalse(list.adapter.hasStableIds())
+            assertEquals(count, (0 until list.count).map(list.adapter::getItemId).toSet().size)
         }
     }
 }
