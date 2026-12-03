@@ -2784,7 +2784,8 @@ internal fun EventDialogTitle(
 
 @Composable
 private fun LearnMoreDialog(event: CalendarEvent, k: Boolean, onDismiss: () -> Unit) {
-    val entry = remember(event.id) { RecurringEvents.knowledgeById[event.id] }
+    val knowledgeId = event.eventId ?: event.id
+    val entry = remember(knowledgeId) { RecurringEvents.knowledgeById[knowledgeId] }
     val context = LocalContext.current
     CalendarBasicAlertDialog(
         onDismissRequest = onDismiss,
@@ -2868,15 +2869,20 @@ private fun LightBulbIcon(modifier: Modifier = Modifier, color: Color = LocalCon
     }
 }
 
-/** Opens the search in a full-screen browser Custom Tab forced to Google AI (Gemini) mode; never opens a network connection inside this app. */
-private fun launchOnlineSearch(context: Context, event: CalendarEvent, k: Boolean) {
-    // Semantic, category-aware query: no raw dates (they steer AI mode toward dated posts), and
-    // Cambodia-specific English searches append "Cambodia" so generic titles (Independence Day,
-    // Constitution Day) do not collide with US or other countries' events.
-    val category = RecurringEvents.knowledgeById[event.id]?.category
+internal fun buildOnlineSearchQuery(
+    event: CalendarEvent,
+    k: Boolean,
+    catalog: CalendarCatalog = RecurringEvents.catalog,
+    knowledgeById: Map<String, KnowledgeEntry> = RecurringEvents.knowledgeById,
+): String? {
+    // Semantic, category-aware query: no raw dates, anniversary ordinals, or arrival clocks.
+    val knowledgeKey = event.eventId ?: event.id
+    val category = knowledgeById[knowledgeKey]?.category
+    val baseNames = catalog.events.find { it.id == knowledgeKey }?.names
     val normalize: (String) -> String = { it.replace(Regex("\\s+"), " ").trim() }
-    val query = if (k) {
-        val title = normalize(event.titleKm)
+    return if (k) {
+        val rawTitle = baseNames?.km ?: event.titleKm
+        val title = normalize(rawTitle.replace(Regex("""\s*ខួបលើកទី\s*\{anniversary\}"""), "").replace("{anniversary}", ""))
         val suffix = when (category) {
             "unesco" -> "បេតិកភណ្ឌយូណេស្កូ ប្រវត្តិ"
             "national_history", "milestone" -> "ប្រវត្តិ សារៈសំខាន់"
@@ -2884,10 +2890,11 @@ private fun launchOnlineSearch(context: Context, event: CalendarEvent, k: Boolea
             "lunar_buddhist", "cultural" -> "ប្រវត្តិ និងទំនៀមទម្លាប់"
             else -> "ប្រវត្តិ និងអត្ថន័យ"
         }
-        if (title.isEmpty()) return else "$title $suffix"
+        if (title.isEmpty()) null else "$title $suffix"
     } else {
-        val title = normalize(event.titleEn)
-        if (title.isEmpty()) return
+        val rawTitle = baseNames?.en ?: event.titleEn
+        val title = normalize(rawTitle.replace(Regex("""\s*·\s*\{anniversary\}"""), "").replace("{anniversary}", ""))
+        if (title.isEmpty()) return null
         val cambodiaSpecific = category in setOf("national_history", "royal", "unesco", "cultural", "lunar_buddhist", "milestone")
         val anchor = if (cambodiaSpecific) "Cambodia" else ""
         val suffix = when (category) {
@@ -2899,6 +2906,11 @@ private fun launchOnlineSearch(context: Context, event: CalendarEvent, k: Boolea
         }
         listOf(title, anchor, suffix).filter { it.isNotBlank() }.joinToString(" ")
     }
+}
+
+/** Opens the search in a full-screen browser Custom Tab forced to Google AI (Gemini) mode; never opens a network connection inside this app. */
+private fun launchOnlineSearch(context: Context, event: CalendarEvent, k: Boolean) {
+    val query = buildOnlineSearchQuery(event, k) ?: return
     launchAiSearch(context, query, k)
 }
 

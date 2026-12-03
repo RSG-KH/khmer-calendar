@@ -1,6 +1,6 @@
 # Bundled event data
 
-The Android app packages its event catalog in [`khmer-calendar-data.json`](../app/src/main/resources/khmer-calendar-data.json) — one versioned JSON resource (`schemaVersion: 3`) holding recurrence rules, recorded date lists, official holiday calendars, reviewed date overrides, verified New Year arrival records, and their sources. It is app data, separate from the [shared calculation engine](shared-engine.md). Version 0.4.0 replaced the former three-resource pipeline (the 3,246-row captured snapshot, the precomputed engine date cache and the runtime rules TSV) with this single catalog.
+The Android app packages its event catalog in [`khmer-calendar-data.json`](../app/src/main/resources/khmer-calendar-data.json) — one versioned JSON resource (`schemaVersion: 4`) holding recurrence rules, recorded date lists, official holiday calendars, reviewed date overrides, verified New Year arrival records, and their sources. It is app data, separate from the [shared calculation engine](shared-engine.md). Version 0.4.0 replaced the former three-resource pipeline (the 3,246-row captured snapshot, the precomputed engine date cache and the runtime rules TSV) with this single catalog.
 
 `dataVersion` inside the file tracks catalog data revisions independently of the app version. Titles for catalog events are stored in the catalog itself, including `{anniversary}` placeholders resolved per year; only the holy-day label comes from the shared app translations.
 
@@ -8,41 +8,41 @@ The Android app packages its event catalog in [`khmer-calendar-data.json`](../ap
 
 | Top-level field | Contents |
 | --- | --- |
-| `schemaVersion` | Catalog schema major version; the current bundle is `3` |
-| `dataVersion` | Data revision of this bundle (`0.5.2`) |
-| `sources` | Provenance records referenced by `sourceIds` elsewhere |
+| `schemaVersion` | Catalog schema major version; the current bundle is `4` |
+| `dataVersion` | Data revision of this bundle (`0.6.0`) |
+| `sources` | Provenance records referenced by `sourceIds` elsewhere (with optional `referenceKm` for Khmer citations) |
 | `events` | 141 event definitions: rules and recorded dates |
+| `holidayNotes` | Optional shared holiday note dictionary referenced by `holiday.noteId` |
 | `holidayCalendars` | Official public-holiday calendars, one per year (2016–2027) |
 | `overrides` | Reviewed per-year date replacements for specific events |
 | `newYearArrivals` | 19 verified traditional Moha Sangkran arrival records (1997, 2009, 2010–2026 unbroken) |
-| `eventCalendars` | Reserved for future per-year calendar records; currently empty |
 
 ### Sources
 
-Each source records `id`, `kind` (`government`, `calendar`, `other` or `historical`), `title`, `publisher` and optional `url`, `reference`, `publishedOn` and `notes`. The bundle carries 65 sources: 26 `government` — the annual holiday subdecrees for 2016–2027, the [2025 Ministry of Economy and Finance calendar](https://mef.gov.kh/calendar-holiday-2025/), the [2026 Legal Reform Committee calendar](https://lrc.gov.kh/en/annual-holiday-calendar-2026/) and the [Ministry of Culture and Fine Arts intangible heritage list](https://mcfa.gov.kh/intangible-cultural-heritage/), plus TVK Moha Sangkran broadcasts and AKP reports for the New Year arrival records — 10 `calendar` sources (the [Khmer Lunar Calendar website](https://khmer-lunar-calendar.com/) capture of 10 September 2026 that reviewed the event definitions, and pagoda calendars from Wat Ratanarangsey and Wat Kiryvongsa Bopharam), 27 `other` sources (10 news and travel articles backing arrival records, plus UNESCO element pages, World Heritage entries, MOWCAP Memory of the World register records, member-state profiles, Committee decisions and announcements covering Cambodia's UNESCO heritage and membership entries), and 2 `historical` sources: the research dossier set establishing event origin years and UNESCO's record of the 2001–2005 Masterpieces proclamations. Official holiday details cite the first government source carrying a reference or URL; other events keep their `sourceIds` without a displayed citation.
+Each source records `id`, `kind` (`government`, `calendar`, `other` or `historical`), `title`, `publisher` and optional `url`, `reference`, `referenceKm`, `publishedOn` and `notes`. The bundle carries 65 sources: 26 `government` — the annual holiday subdecrees for 2016–2027, the [2025 Ministry of Economy and Finance calendar](https://mef.gov.kh/calendar-holiday-2025/), the [2026 Legal Reform Committee calendar](https://lrc.gov.kh/en/annual-holiday-calendar-2026/) and the [Ministry of Culture and Fine Arts intangible heritage list](https://mcfa.gov.kh/intangible-cultural-heritage/), plus TVK Moha Sangkran broadcasts and AKP reports for the New Year arrival records — 10 `calendar` sources (the [Khmer Lunar Calendar website](https://khmer-lunar-calendar.com/) capture of 10 September 2026 that reviewed the event definitions, and pagoda calendars from Wat Ratanarangsey and Wat Kiryvongsa Bopharam), 27 `other` sources (10 news and travel articles backing arrival records, plus UNESCO element pages, World Heritage entries, MOWCAP Memory of the World register records, member-state profiles, Committee decisions and announcements covering Cambodia's UNESCO heritage and membership entries), and 2 `historical` sources: the research dossier set establishing event origin years and UNESCO's record of the 2001–2005 Masterpieces proclamations. Official holiday details cite the first government source carrying `referenceKm`/`reference` or `url` (`notes` are internal metadata, never shown as citations); other events keep their `sourceIds` without a displayed citation.
 
 ### Events
 
-Each event has `id`, `kind` (`observance`, `traditional` or `historical`), bilingual `names` (plus optional `description`), `sourceIds`, and one of two date carriers:
+Each event has `id`, `kind` (`observance`, `traditional` or `historical`), bilingual `names`, `sourceIds`, and one of two date carriers:
 
-- **`rule`** (114 events): engine `RecurrenceRule` fields — 74 `solar`, 25 `khmer_lunar`, 3 `solar_nth_weekday`, the 3 Khmer New Year stages, and 9 traditional Chinese festivals (`chinese_festival` with `monthPolicy: "cn-reference-utc8"` across 1900–2100). Optional `anniversaryBase` inserts `year − anniversaryBase` into the `{anniversary}` title placeholder (English renders an ordinal suffix, e.g. `· 47th`; Khmer renders Khmer numerals, e.g. `ខួបលើកទី៤៧`). `historical` events may set `originalDate`, before which occurrences are suppressed.
+- **`rule`** (114 events): engine `RecurrenceRule` fields (inheriting the event's `id` and omitting default values such as `offset: 0`, `duration: 1`, `fromYear: 1800`, `throughYear: 2200`, `monthPolicy: "exact"`) — 74 `solar`, 25 `khmer_lunar`, 3 `solar_nth_weekday`, the 3 Khmer New Year stages, and 9 traditional Chinese festivals (`chinese_festival` with `monthPolicy: "cn-reference-utc8"` across 1900–2100). Optional `anniversaryBase` inserts `year − anniversaryBase` into the `{anniversary}` title placeholder (English renders an ordinal suffix, e.g. `· 47th`; Khmer renders Khmer numerals, e.g. `ខួបលើកទី៤៧`). `historical` events may set `originalDate`, before which occurrences are suppressed.
 - **`dates`** (27 events): explicit ISO date lists for fixed heritage milestones such as the UNESCO inscription anniversaries. These are emitted as `DateBasis.RECORDED` without calculation.
 
 ### New Year arrival records
 
-`newYearArrivals` carries 19 verified Moha Sangkran arrival times (1997, 2009, and 2010–2026 unbroken) from TVK national broadcasts, pagoda calendar proclamations and contemporaneous press coverage. Each record pins `year`, `localDate`, `localTime` (with optional `second`), `minuteOfDay`, an evidence `status`/`grade` (all bundled records are `evidenced`, grade `A`), `sourceIds`, and zone attribution fields (`precision`, `zoneStated`, `interpretedZone`, `interpretedOffset`, `zoneBasis`) recording how the printed time was interpreted.
+`newYearArrivals` carries 19 verified Moha Sangkran arrival times (1997, 2009, and 2010–2026 unbroken) from TVK national broadcasts, pagoda calendar proclamations and contemporaneous press coverage. Each record pins `year`, `localDate`, `localTime` (with optional `precision` and `interpretedOffset`), an evidence `status`/`grade` (only `status: "evidenced"` and `role: "traditional_arrival"` are promoted as official broadcast times; `disputed` entries fall back to the engine estimate), `sourceIds`, and zone attribution fields (`zoneStated`, `interpretedZone`, `zoneBasis`) recording how the printed time was interpreted.
 
-At runtime the repository prefers a bundled record — tagged official, `ម៉ោងផ្លូវការ` — and otherwise falls back to the engine's traditional `arrivalEstimate`, tagged estimated, `ម៉ោងប៉ាន់ស្មាន`. The resolved phrase uses Khmer 12-hour period descriptors (`ព្រឹក`, `រសៀល`, `ល្ងាច`, `យប់`, `រំលងអធ្រាត្រ`) and is appended to the unified Moha Sangkran title; the record's sources are merged into the event.
+At runtime the repository prefers a verified `evidenced` record — tagged official, `ម៉ោងផ្លូវការ` — and otherwise falls back to the engine's traditional `arrivalEstimate`, tagged estimated, `ម៉ោងប៉ាន់ស្មាន`. The resolved phrase uses Khmer 12-hour period descriptors (`ព្រឹក`, `រសៀល`, `ល្ងាច`, `យប់`, `រំលងអធ្រាត្រ`) and is appended to the unified Moha Sangkran title; the record's sources are merged into the event.
 
 ### Holiday calendars and overrides
 
-Each `holidayCalendars` year carries `coverage` (`complete` for all bundled years) and `holidays` with `id`, bilingual `names`, explicit `dates`, `status` (`cancelled` entries are skipped), `sourceIds` and an optional `eventId` linking a catalog event — used to resolve `{anniversary}` counts. Years 2016–2027 are bundled; 283 official days in total (110 days for 2016–2019 and 173 days for 2020–2027), each carrying a subdecree or ministry citation.
+Each `holidayCalendars` year carries `coverage` (`complete` for all bundled years), calendar-level `sourceIds`, and `holidays` with `id`, `dates`, optional `eventId` (linking a catalog event so `names`, `sourceIds`, and `{anniversary}` counts inherit cleanly unless overridden), optional `status` (defaults to `active`; non-`active` entries such as `cancelled` are skipped), and optional `noteId` referencing `holidayNotes`. Years 2016–2027 are bundled; 283 official days in total (110 days for 2016–2019 and 173 days for 2020–2027), each carrying a subdecree or ministry citation.
 
 `overrides` pin a specific `eventId`/`year` to explicit `dates`, with a mandatory `sourceId` and `reason`. They preserve reviewed differences between captured records and the calculation — the 2005–2019 three-day King Sihamoni birthday holiday blocks (where the rule yields only May 14), 3 Chinese festival parity overrides (Qingming 2009 & 2029, Zongzi 2013) and 4 International Day of Peace overrides (1998–2001), where UN General Assembly opening dates moved the observance off its third-Tuesday rule. Overridden occurrences use `DateBasis.CORRECTED`.
 
 ### Event knowledge companion
 
-The companion `event-knowledge.json` resource bundles the manager's curated knowledge dataset — one bilingual name and summary per catalog event, keyed by event id, with a `provenance` block crediting its research models. `RecurringEvents.knowledgeById` loads it lazily, the Learn more popup renders it, and a unit test enforces one-to-one coverage with the catalog.
+The companion `event-knowledge.json` resource (`formatVersion: 2`) bundles the manager's curated knowledge dataset — bilingual summaries per catalog event (`summary_km`, `summary_en`), keyed by `id`, with a `provenance` block crediting its research models (`names` live solely in the catalog). `RecurringEvents.knowledgeById` loads it lazily, the Learn more popup renders it (linking shifted holiday IDs back through `event.eventId`), and a unit test enforces one-to-one coverage with the catalog.
 
 ## Runtime loading and precedence
 

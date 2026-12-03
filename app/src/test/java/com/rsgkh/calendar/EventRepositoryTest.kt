@@ -3,6 +3,8 @@ package com.rsgkh.calendar
 
 import com.rsgkh.calendar.data.*
 import com.rsgkh.calendar.domain.KhmerCalendar
+import com.rsgkh.calendar.ui.buildOnlineSearchQuery
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,8 +94,8 @@ class EventRepositoryTest {
     }
 
     @Test fun officialHolidayCalendarsStandardizeOffDaysWithSubDecreeCitationsAcrossTwelveYears() {
-        assertEquals("0.5.2", RecurringEvents.catalog.dataVersion)
-        assertEquals(3, RecurringEvents.catalog.schemaVersion)
+        assertEquals("0.6.0", RecurringEvents.catalog.dataVersion)
+        assertEquals(4, RecurringEvents.catalog.schemaVersion)
         // 12 official holiday calendars (2016–2027) totaling 283 off-days
         var totalOfficialDays = 0
         for (year in 2016..2027) {
@@ -177,18 +179,20 @@ class EventRepositoryTest {
     }
 
     @Test fun newYearArrivalCatalogAndUnifiedTitleDisplay() {
-        assertEquals(3, RecurringEvents.catalog.schemaVersion)
-        assertEquals("0.5.2", RecurringEvents.catalog.dataVersion)
+        assertEquals(4, RecurringEvents.catalog.schemaVersion)
+        assertEquals("0.6.0", RecurringEvents.catalog.dataVersion)
         val arrivals = RecurringEvents.catalog.newYearArrivals
         assertEquals(19, arrivals.size)
         val expectedYears = listOf(1997, 2009) + (2010..2026).toList()
         assertEquals(expectedYears, arrivals.map { it.year }.sorted())
         assertTrue(arrivals.all { it.status == "evidenced" })
 
-        // 2024 with seconds precision from official TVK broadcast
+        // 2024 with seconds precision derived from localTime on Schema v4
         val arrival2024 = arrivals.single { it.year == 2024 }
         assertEquals("22:17:24", arrival2024.localTime)
         assertEquals(24, arrival2024.second)
+        assertEquals("second", arrival2024.precision)
+        assertEquals(1337, arrival2024.minuteOfDay)
         val ny2024 = EventRepository.forYear(2024).single { it.id == "khmer_new_year_1" || it.id == "2024_khmer_new_year_1" }
         assertEquals("Khmer New Year – Moha Sankranta 10:17:24 PM (Official time)", ny2024.titleEn)
         assertEquals("ពិធី​បុណ្យ​ចូល​ឆ្នាំ​ថ្មី ប្រពៃណី​ជាតិ – មហា​សង្ក្រាន្ត ម៉ោង ១០:១៧:២៤ យប់ (ម៉ោងផ្លូវការ)", ny2024.titleKm)
@@ -221,5 +225,93 @@ class EventRepositoryTest {
         assertEquals("ល្ងាច", getKhmerPeriod(19, 59))
         assertEquals("យប់", getKhmerPeriod(20, 0))
         assertEquals("យប់", getKhmerPeriod(23, 59))
+    }
+
+    @Test fun bundledJsonResourcesEnforceSchemaV4AndKnowledgeV2AndCleanSearchQueries() {
+        val rawCatalog = RecurringEvents::class.java.getResourceAsStream("/khmer-calendar-data.json")!!
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val catalogRoot = JSONObject(rawCatalog)
+        assertEquals(4, catalogRoot.getInt("schemaVersion"))
+        assertEquals("0.6.0", catalogRoot.getString("dataVersion"))
+        assertFalse(catalogRoot.has("eventCalendars"))
+        assertTrue(catalogRoot.has("holidayNotes"))
+
+        val rawKnowledge = RecurringEvents::class.java.getResourceAsStream("/event-knowledge.json")!!
+            .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val knowledgeRoot = JSONObject(rawKnowledge)
+        assertEquals(2, knowledgeRoot.getInt("formatVersion"))
+        val firstKnowledge = knowledgeRoot.getJSONArray("entries").getJSONObject(0)
+        assertFalse(firstKnowledge.has("name_km"))
+        assertFalse(firstKnowledge.has("name_en"))
+
+        // Reject legacy schemaVersion / formatVersion cleanly
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseCatalogText("""{"schemaVersion":3,"dataVersion":"0.5.2","sources":[],"events":[],"holidayCalendars":[],"overrides":[],"newYearArrivals":[]}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseKnowledgeText("""{"formatVersion":1,"entries":[]}""")
+        }
+
+        // Clean online search queries omit anniversary ordinals and arrival clocks
+        val constitution2026 = EventRepository.forYear(2026).single { it.date == LocalDate.of(2026, 9, 24) && it.kind == EventKind.HOLIDAY }
+        assertEquals("Constitution Day Cambodia history and significance", buildOnlineSearchQuery(constitution2026, false))
+        assertFalse(buildOnlineSearchQuery(constitution2026, false)!!.contains("33rd"))
+        val kny2026 = EventRepository.forYear(2026).single { it.id == "khmer_new_year_1" }
+        assertEquals("Khmer New Year – Moha Sankranta Cambodia tradition and history", buildOnlineSearchQuery(kny2026, false))
+        assertFalse(buildOnlineSearchQuery(kny2026, false)!!.contains("10:48"))
+
+        // Schema v4 regression fixture: disputed arrival fallback, citation without notes fallback,
+        // 2012->2026 cross-year override, empty override cancellation, and shifted holiday Learn More lookup.
+        val fixtureJson = """
+        {
+          "schemaVersion": 4,
+          "dataVersion": "0.6.0",
+          "holidayNotes": { "pchum": "Shared audit note" },
+          "sources": [
+            { "id": "gov-no-km", "kind": "government", "title": "Official Notice", "publisher": "RGC", "reference": "Sub-Decree 99", "notes": "DO NOT LEAK EDITORIAL NOTES" },
+            { "id": "cal-src", "kind": "other", "title": "Research Src", "publisher": "Research", "reference": "Ref 1" }
+          ],
+          "events": [
+            { "id": "constitution_day", "kind": "observance", "anniversaryBase": 1993, "names": { "en": "Constitution Day · {anniversary}", "km": "ទិវា​រដ្ឋ​ធម្មនុញ្ញ ខួបលើកទី{anniversary}" }, "sourceIds": ["cal-src"], "rule": { "type": "solar", "month": 9, "day": 24, "fromYear": 1994 } },
+            { "id": "cancelled_lent", "kind": "traditional", "names": { "en": "Cancelled Lent", "km": "ចូលវស្សា" }, "sourceIds": ["cal-src"], "rule": { "type": "khmer_lunar", "month": 7, "day": 1, "waxing": false, "monthPolicy": "ordinary_or_second_asadh" } },
+            { "id": "shifted_lent", "kind": "traditional", "names": { "en": "Shifted Lent", "km": "វស្សា" }, "sourceIds": ["cal-src"], "rule": { "type": "khmer_lunar", "month": 7, "day": 1, "waxing": false, "monthPolicy": "ordinary_or_second_asadh" } }
+          ],
+          "holidayCalendars": [
+            {
+              "year": 2026,
+              "coverage": "partial",
+              "sourceIds": ["gov-no-km"],
+              "holidays": [
+                { "id": "2026_shifted_constitution", "eventId": "constitution_day", "names": { "en": "Constitution Replacement Day · {anniversary}", "km": "ថ្ងៃឈប់សម្រាកជំនួស" }, "dates": ["2026-09-25"], "noteId": "pchum" }
+              ]
+            }
+          ],
+          "overrides": [
+            { "eventId": "shifted_lent", "year": 2012, "dates": ["2026-07-29"], "sourceId": "cal-src", "reason": "Cross-year override test" },
+            { "eventId": "cancelled_lent", "year": 2026, "dates": [], "sourceId": "cal-src", "reason": "Cancelled via empty override" }
+          ],
+          "newYearArrivals": [
+            { "year": 2024, "status": "disputed", "zoneStated": false, "interpretedZone": "Asia/Phnom_Penh", "retrieved": "2026-09-19", "sourceIds": ["cal-src"], "disputeReason": "Conflicting claims", "claims": [{ "localDate": "2024-04-13", "localTime": "22:17", "role": "ceremony", "sourceIds": ["cal-src"] }] }
+          ]
+        }
+        """.trimIndent()
+
+        val parsed = RecurringEvents.parseCatalogText(fixtureJson)
+        val repo = CatalogRepository(parsed)
+
+        // Disputed 2024 falls back safely to Estimated time
+        assertFalse(resolveNewYearArrival(2024, parsed.newYearArrivals.associateBy { it.year }).isOfficial)
+
+        val events2026 = repo.buildYear(2026)
+        // Cancelled lent removed cleanly by empty override
+        assertTrue(events2026.none { it.id == "cancelled_lent" })
+        // Cross-year 2012 -> 2026-07-29 override appears in 2026 alongside 2026 calculated occurrence
+        assertTrue(events2026.any { it.id == "shifted_lent" && it.date == LocalDate.of(2026, 7, 29) && it.basis == DateBasis.CORRECTED })
+        // Shifted holiday preserves eventId for Learn More + uses referenceKm fallback without notes
+        val shiftedHoliday = events2026.single { it.id == "2026_shifted_constitution" && it.date == LocalDate.of(2026, 9, 25) }
+        assertEquals("Constitution Replacement Day · 33rd", shiftedHoliday.titleEn)
+        assertEquals("constitution_day", shiftedHoliday.eventId)
+        assertEquals("Sub-Decree 99", shiftedHoliday.citationKm)
+        assertNotNull(RecurringEvents.knowledgeById[shiftedHoliday.eventId])
     }
 }

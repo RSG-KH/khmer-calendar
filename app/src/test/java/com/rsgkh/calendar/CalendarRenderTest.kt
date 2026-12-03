@@ -129,7 +129,7 @@ class CalendarRenderTest : CalendarUiScenarios() {
         val intent = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, intent.action)
         val query = intent.data!!.getQueryParameter("q")!!
-        assertEquals("Constitution Day · 33rd Cambodia history and significance", query)
+        assertEquals("Constitution Day Cambodia history and significance", query)
         assertEquals("50", intent.data!!.getQueryParameter("udm"))
         assertEquals("en", intent.data!!.getQueryParameter("hl"))
     }

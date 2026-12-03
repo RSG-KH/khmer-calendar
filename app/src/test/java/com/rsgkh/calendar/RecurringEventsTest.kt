@@ -68,7 +68,7 @@ class RecurringEventsTest {
 
     @Test fun bundledKnowledgeCoversEveryCatalogEventWithCompleteEntries() {
         assertEquals(RecurringEvents.catalog.events.map { it.id }.toSet(), RecurringEvents.knowledgeById.keys)
-        assertTrue(RecurringEvents.knowledgeById.values.all { it.category.isNotBlank() && it.nameKm.isNotBlank() && it.nameEn.isNotBlank() && it.summaryKm.isNotBlank() && it.summaryEn.isNotBlank() })
+        assertTrue(RecurringEvents.knowledgeById.values.all { it.category.isNotBlank() && it.summaryKm.isNotBlank() && it.summaryEn.isNotBlank() })
     }
 
     @Test fun secondAsadhAndPchumBenDurationAreHandledExplicitly() {
