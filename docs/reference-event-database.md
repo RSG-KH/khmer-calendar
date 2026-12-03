@@ -9,9 +9,9 @@ The Android app packages its event catalog in [`khmer-calendar-data.json`](../ap
 | Top-level field | Contents |
 | --- | --- |
 | `schemaVersion` | Catalog schema major version; the current bundle is `3` |
-| `dataVersion` | Data revision of this bundle (`0.5.0`) |
+| `dataVersion` | Data revision of this bundle (`0.5.2`) |
 | `sources` | Provenance records referenced by `sourceIds` elsewhere |
-| `events` | 139 event definitions: rules and recorded dates |
+| `events` | 141 event definitions: rules and recorded dates |
 | `holidayCalendars` | Official public-holiday calendars, one per year (2016–2027) |
 | `overrides` | Reviewed per-year date replacements for specific events |
 | `newYearArrivals` | 19 verified traditional Moha Sangkran arrival records (1997, 2009, 2010–2026 unbroken) |
@@ -19,14 +19,14 @@ The Android app packages its event catalog in [`khmer-calendar-data.json`](../ap
 
 ### Sources
 
-Each source records `id`, `kind` (`government`, `calendar`, `other` or `historical`), `title`, `publisher` and optional `url`, `reference`, `publishedOn` and `notes`. The bundle carries 46 sources: 25 `government` — the annual holiday subdecrees for 2016–2027, the [2025 Ministry of Economy and Finance calendar](https://mef.gov.kh/calendar-holiday-2025/) and the [2026 Legal Reform Committee calendar](https://lrc.gov.kh/en/annual-holiday-calendar-2026/), plus TVK Moha Sangkran broadcasts and AKP reports for the New Year arrival records — 10 `calendar` sources (the [Khmer Lunar Calendar website](https://khmer-lunar-calendar.com/) capture of 10 September 2026 that reviewed the event definitions, and pagoda calendars from Wat Ratanarangsey and Wat Kiryvongsa Bopharam), 10 `other` news and travel articles backing arrival records, and one `historical` research dossier set establishing event origin years. Event details cite the first government source carrying a reference or URL.
+Each source records `id`, `kind` (`government`, `calendar`, `other` or `historical`), `title`, `publisher` and optional `url`, `reference`, `publishedOn` and `notes`. The bundle carries 65 sources: 26 `government` — the annual holiday subdecrees for 2016–2027, the [2025 Ministry of Economy and Finance calendar](https://mef.gov.kh/calendar-holiday-2025/), the [2026 Legal Reform Committee calendar](https://lrc.gov.kh/en/annual-holiday-calendar-2026/) and the [Ministry of Culture and Fine Arts intangible heritage list](https://mcfa.gov.kh/intangible-cultural-heritage/), plus TVK Moha Sangkran broadcasts and AKP reports for the New Year arrival records — 10 `calendar` sources (the [Khmer Lunar Calendar website](https://khmer-lunar-calendar.com/) capture of 10 September 2026 that reviewed the event definitions, and pagoda calendars from Wat Ratanarangsey and Wat Kiryvongsa Bopharam), 27 `other` sources (10 news and travel articles backing arrival records, plus UNESCO element pages, World Heritage entries, MOWCAP Memory of the World register records, member-state profiles, Committee decisions and announcements covering Cambodia's UNESCO heritage and membership entries), and 2 `historical` sources: the research dossier set establishing event origin years and UNESCO's record of the 2001–2005 Masterpieces proclamations. Official holiday details cite the first government source carrying a reference or URL; other events keep their `sourceIds` without a displayed citation.
 
 ### Events
 
 Each event has `id`, `kind` (`observance`, `traditional` or `historical`), bilingual `names` (plus optional `description`), `sourceIds`, and one of two date carriers:
 
-- **`rule`** (113 events): engine `RecurrenceRule` fields — 73 `solar`, 25 `khmer_lunar`, 3 `solar_nth_weekday`, the 3 Khmer New Year stages, and 9 traditional Chinese festivals (`chinese_festival` with `monthPolicy: "cn-reference-utc8"` across 1900–2100). Optional `anniversaryBase` inserts `year − anniversaryBase` into the `{anniversary}` title placeholder (English renders an ordinal suffix, e.g. `· 47th`; Khmer renders Khmer numerals, e.g. `ខួបលើកទី៤៧`). `historical` events may set `originalDate`, before which occurrences are suppressed.
-- **`dates`** (26 events): explicit ISO date lists for fixed heritage milestones such as the UNESCO inscription anniversaries. These are emitted as `DateBasis.RECORDED` without calculation.
+- **`rule`** (114 events): engine `RecurrenceRule` fields — 74 `solar`, 25 `khmer_lunar`, 3 `solar_nth_weekday`, the 3 Khmer New Year stages, and 9 traditional Chinese festivals (`chinese_festival` with `monthPolicy: "cn-reference-utc8"` across 1900–2100). Optional `anniversaryBase` inserts `year − anniversaryBase` into the `{anniversary}` title placeholder (English renders an ordinal suffix, e.g. `· 47th`; Khmer renders Khmer numerals, e.g. `ខួបលើកទី៤៧`). `historical` events may set `originalDate`, before which occurrences are suppressed.
+- **`dates`** (27 events): explicit ISO date lists for fixed heritage milestones such as the UNESCO inscription anniversaries. These are emitted as `DateBasis.RECORDED` without calculation.
 
 ### New Year arrival records
 

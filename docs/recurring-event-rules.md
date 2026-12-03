@@ -1,6 +1,6 @@
 # Recurring event rules
 
-Android owns 113 recurrence definitions, stored on each event in the bundled [event catalog](reference-event-database.md) (`khmer-calendar-data.json`). The [shared engine](shared-engine.md) evaluates their dates for every supported year; Android supplies effective years, localized titles, event classification and reviewed date overrides.
+Android owns 114 recurrence definitions, stored on each event in the bundled [event catalog](reference-event-database.md) (`khmer-calendar-data.json`). The [shared engine](shared-engine.md) evaluates their dates for every supported year; Android supplies effective years, localized titles, event classification and reviewed date overrides.
 
 ## Coverage and precedence
 

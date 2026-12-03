@@ -20,7 +20,8 @@ class RecurringEventsTest {
                 fields[0] to LocalDate.parse(fields[1])
             }.toList().groupBy({ it.first }, { it.second })
         }
-        val baseRules = RecurringEvents.rules.filter { !it.id.startsWith("chinese_") && it.id != "international_peace_day_ga_opening" && it.id != "ben_14" && it.id != "post_pchum_ben_festival" }
+        // Rules added after the 10 September 2026 website capture have no captured dates to compare against.
+        val baseRules = RecurringEvents.rules.filter { !it.id.startsWith("chinese_") && it.id != "international_peace_day_ga_opening" && it.id != "ben_14" && it.id != "post_pchum_ben_festival" && it.id != "traditional_khmer_wedding_unesco" }
         assertEquals(reference.keys, baseRules.map { it.id }.toSet())
         assertEquals(9, RecurringEvents.rules.count { it.id.startsWith("chinese_") })
         val differences = mutableListOf<String>()
@@ -182,6 +183,21 @@ class RecurringEventsTest {
         val preahVihear = events2031.single { it.id == "preah_vihear_unesco" }
         assertEquals(LocalDate.of(2031, 7, 7), preahVihear.date)
         assertTrue(preahVihear.titleKm.contains("២៣")) // 2031 - 2008 = 23
+
+        val khmerWedding = events2031.single { it.id == "traditional_khmer_wedding_unesco" }
+        assertEquals(LocalDate.of(2031, 12, 2), khmerWedding.date)
+        assertTrue(khmerWedding.titleKm.contains("៥")) // 2031 - 2026 = 5
+    }
+
+    @Test fun traditionalKhmerWeddingInscriptionPrecedesItsAnnualObservance() {
+        val inscriptionDay = EventRepository.forYear(2026).filter { it.date == LocalDate.of(2026, 12, 2) }.map { it.id }
+        assertTrue("static_traditional_khmer_wedding_unesco" in inscriptionDay)
+        assertFalse("traditional_khmer_wedding_unesco" in inscriptionDay)
+        assertTrue("tug_of_war_unesco" in inscriptionDay)
+
+        val firstAnniversary = EventRepository.forYear(2027).filter { it.date == LocalDate.of(2027, 12, 2) }
+        assertEquals(listOf("traditional_khmer_wedding_unesco", "tug_of_war_unesco"), firstAnniversary.map { it.id }.filter { it.endsWith("_unesco") }.sorted())
+        assertTrue(firstAnniversary.single { it.id == "traditional_khmer_wedding_unesco" }.titleEn.endsWith("· 1st"))
     }
 
     @Test fun mohaSangkranUnifiedTitleMatchesAllNineteenVerifiedYears() {
