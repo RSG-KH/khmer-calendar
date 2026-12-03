@@ -2302,64 +2302,66 @@ internal fun EventDialogTitle(
                             .padding(end = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(if (event.kind == EventKind.CUSTOM) 14.dp else 4.dp)) {
-                            val eventDateLabel = if (k) "${dateLabel(event.date, true)} ${number(event.date.year, true)}"
-                                else "${CalendarWords.weekday(event.date.dayOfWeek.value, false)}, ${info.gregorianLabel}"
-                            Text(eventDateLabel, fontWeight = FontWeight.Medium)
-                            Text(
-                                "${info.lunarSummary(k)}\n${L.text("ui.buddhist_era.ea617c", k)} ${number(lunar.buddhistYear, k)}",
-                                lineHeight = 22.readableSp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            event.time?.let { time ->
-                                val eventInstant = event.instant ?: event.date.atTime(time).atZone(todayTimeZone.zone(localZone)).toInstant()
-                                val isDiff = isLocalTimeDifferentFromCambodia(eventInstant, localZone)
-                                if (isDiff) {
-                                    val localZoned = eventInstant.atZone(localZone)
-                                    val localDate = localZoned.toLocalDate()
-                                    val localTime = localZoned.toLocalTime().withSecond(0).withNano(0)
-                                    val localOffset = localTimeOffsetLabel(eventInstant, localZone)
-                                    val localDaySuffix = if (localDate != event.date) " · ${shortDayExtension(localDate, k)}" else ""
+                        SelectionContainer {
+                            Column(verticalArrangement = Arrangement.spacedBy(if (event.kind == EventKind.CUSTOM) 14.dp else 4.dp)) {
+                                val eventDateLabel = if (k) "${dateLabel(event.date, true)} ${number(event.date.year, true)}"
+                                    else "${CalendarWords.weekday(event.date.dayOfWeek.value, false)}, ${info.gregorianLabel}"
+                                Text(eventDateLabel, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${info.lunarSummary(k)}\n${L.text("ui.buddhist_era.ea617c", k)} ${number(lunar.buddhistYear, k)}",
+                                    lineHeight = 22.readableSp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                event.time?.let { time ->
+                                    val eventInstant = event.instant ?: event.date.atTime(time).atZone(todayTimeZone.zone(localZone)).toInstant()
+                                    val isDiff = isLocalTimeDifferentFromCambodia(eventInstant, localZone)
+                                    if (isDiff) {
+                                        val localZoned = eventInstant.atZone(localZone)
+                                        val localDate = localZoned.toLocalDate()
+                                        val localTime = localZoned.toLocalTime().withSecond(0).withNano(0)
+                                        val localOffset = localTimeOffsetLabel(eventInstant, localZone)
+                                        val localDaySuffix = if (localDate != event.date) " · ${shortDayExtension(localDate, k)}" else ""
 
-                                    val cambodiaZoned = eventInstant.atZone(CAMBODIA_ZONE)
-                                    val cambodiaDate = cambodiaZoned.toLocalDate()
-                                    val cambodiaTime = cambodiaZoned.toLocalTime().withSecond(0).withNano(0)
-                                    val cambodiaDaySuffix = if (cambodiaDate != event.date) " · ${shortDayExtension(cambodiaDate, k)}" else ""
+                                        val cambodiaZoned = eventInstant.atZone(CAMBODIA_ZONE)
+                                        val cambodiaDate = cambodiaZoned.toLocalDate()
+                                        val cambodiaTime = cambodiaZoned.toLocalTime().withSecond(0).withNano(0)
+                                        val cambodiaDaySuffix = if (cambodiaDate != event.date) " · ${shortDayExtension(cambodiaDate, k)}" else ""
 
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                "$localTime · ${L.text("ui.local_time.541b44", k)} ($localOffset)$localDaySuffix",
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (event.kind == EventKind.CUSTOM) eventColor(event.kind) else LocalContentColor.current
+                                            )
+                                            Text(
+                                                "$cambodiaTime · ${L.text("ui.cambodia_time_utc_7.6b9f2d", k)}$cambodiaDaySuffix",
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (event.kind == EventKind.CUSTOM) eventColor(event.kind) else LocalContentColor.current
+                                            )
+                                        }
+                                    } else {
                                         Text(
-                                            "$localTime · ${L.text("ui.local_time.541b44", k)} ($localOffset)$localDaySuffix",
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (event.kind == EventKind.CUSTOM) eventColor(event.kind) else LocalContentColor.current
-                                        )
-                                        Text(
-                                            "$cambodiaTime · ${L.text("ui.cambodia_time_utc_7.6b9f2d", k)}$cambodiaDaySuffix",
+                                            "$time · $zoneLabel",
                                             fontWeight = FontWeight.Medium,
                                             color = if (event.kind == EventKind.CUSTOM) eventColor(event.kind) else LocalContentColor.current
                                         )
                                     }
-                                } else {
+                                }
+                                if (event.notes.isNotBlank()) Text(event.notes)
+                                event.repeat?.let { repeat ->
+                                    val frequencyLabel = if (repeat.frequency == RepeatFrequency.DAYS) {
+                                        val count = CalendarWords.number(repeat.interval.toInt(), k)
+                                        if (k) "រៀងរាល់ $count ថ្ងៃ" else "Every $count day${if (repeat.interval > 1) "s" else ""}"
+                                    } else {
+                                        L.text("repeat.${repeat.frequency.key}", k)
+                                    }
                                     Text(
-                                        "$time · $zoneLabel",
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (event.kind == EventKind.CUSTOM) eventColor(event.kind) else LocalContentColor.current
+                                        "$frequencyLabel · ${L.text("repeat.end", k)} ${repeatDateLabel(repeat.until, k)}",
+                                        fontSize = 14.readableSp,
+                                        lineHeight = 20.readableSp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            }
-                            if (event.notes.isNotBlank()) Text(event.notes)
-                            event.repeat?.let { repeat ->
-                                val frequencyLabel = if (repeat.frequency == RepeatFrequency.DAYS) {
-                                    val count = CalendarWords.number(repeat.interval.toInt(), k)
-                                    if (k) "រៀងរាល់ $count ថ្ងៃ" else "Every $count day${if (repeat.interval > 1) "s" else ""}"
-                                } else {
-                                    L.text("repeat.${repeat.frequency.key}", k)
-                                }
-                                Text(
-                                    "$frequencyLabel · ${L.text("repeat.end", k)} ${repeatDateLabel(repeat.until, k)}",
-                                    fontSize = 14.readableSp,
-                                    lineHeight = 20.readableSp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                         HorizontalDivider()
@@ -2367,37 +2369,41 @@ internal fun EventDialogTitle(
                             Text(if (event.basis == DateBasis.CALCULATED) L.text("rules.calculated_label", k) else kindLabel(event.kind, k),
                                 color = eventColor(event.kind), fontWeight = FontWeight.SemiBold)
                         }
-                        if (event.kind != EventKind.CUSTOM) {
-                            val translatedTitle = if (k) event.titleEn else event.titleKm
-                            val titleWithOriginYear = event.anniversaryBase
-                                ?.let { "$translatedTitle (${number(it, !k)})" } ?: translatedTitle
-                            Text(
-                                titleWithOriginYear,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 14.readableSp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        val (description, isEngine) = when {
-                            event.kind == EventKind.CUSTOM ->
-                                L.text("ui.a_custom_event_saved_on_your_device.96d6e7", k) to false
-                            event.kind == EventKind.HOLY_DAY ->
-                                L.text("ui.a_buddhist_observance_on_the_8th_and_15th_waxing_days_t.4bac2c", k) to false
-                            event.kind == EventKind.HOLIDAY && event.basis == DateBasis.OFFICIAL ->
-                                L.text("ui.listed_in_cambodia_s_official_year_holiday_calendar.044398", k, "year" to number(event.date.year, k)) to false
-                            else ->
-                                L.text("events.engine_calculations", k, "version" to CalendarEngineVersion) to true
-                        }
-                        Text(
-                            description,
-                            fontSize = if (isEngine) 10.readableSp else 14.readableSp,
-                            lineHeight = if (isEngine) 16.readableSp else 23.readableSp,
-                            color = if (isEngine) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
-                        )
-                        if (event.kind == EventKind.HOLIDAY) {
-                            val citation = if (k) (event.citationKm ?: event.citation ?: event.citationEn) else (event.citationEn ?: event.citation ?: event.citationKm)
-                            if (!citation.isNullOrBlank()) {
-                                Text(citation, fontSize = 12.readableSp, lineHeight = 18.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SelectionContainer {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                if (event.kind != EventKind.CUSTOM) {
+                                    val translatedTitle = if (k) event.titleEn else event.titleKm
+                                    val titleWithOriginYear = event.anniversaryBase
+                                        ?.let { "$translatedTitle (${number(it, !k)})" } ?: translatedTitle
+                                    Text(
+                                        titleWithOriginYear,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 14.readableSp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                val (description, isEngine) = when {
+                                    event.kind == EventKind.CUSTOM ->
+                                        L.text("ui.a_custom_event_saved_on_your_device.96d6e7", k) to false
+                                    event.kind == EventKind.HOLY_DAY ->
+                                        L.text("ui.a_buddhist_observance_on_the_8th_and_15th_waxing_days_t.4bac2c", k) to false
+                                    event.kind == EventKind.HOLIDAY && event.basis == DateBasis.OFFICIAL ->
+                                        L.text("ui.listed_in_cambodia_s_official_year_holiday_calendar.044398", k, "year" to number(event.date.year, k)) to false
+                                    else ->
+                                        L.text("events.engine_calculations", k, "version" to CalendarEngineVersion) to true
+                                }
+                                Text(
+                                    description,
+                                    fontSize = if (isEngine) 10.readableSp else 14.readableSp,
+                                    lineHeight = if (isEngine) 16.readableSp else 23.readableSp,
+                                    color = if (isEngine) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+                                )
+                                if (event.kind == EventKind.HOLIDAY) {
+                                    val citation = if (k) (event.citationKm ?: event.citation ?: event.citationEn) else (event.citationEn ?: event.citation ?: event.citationKm)
+                                    if (!citation.isNullOrBlank()) {
+                                        Text(citation, fontSize = 12.readableSp, lineHeight = 18.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
                     }
@@ -2782,12 +2788,16 @@ private fun LearnMoreDialog(event: CalendarEvent, k: Boolean, onDismiss: () -> U
     val context = LocalContext.current
     CalendarBasicAlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.padding(horizontal = 20.dp).widthIn(max = 520.dp).fillMaxWidth(),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 520.dp).fillMaxWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-            Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = 24.dp, top = 20.dp, end = 24.dp, bottom = 16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().testTag("learn-more-header"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     LightBulbIcon(Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary)
                     Text(
                         L.text("ui.learn_more", k),
@@ -2798,18 +2808,38 @@ private fun LearnMoreDialog(event: CalendarEvent, k: Boolean, onDismiss: () -> U
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(event.title(k), fontSize = 16.readableSp, lineHeight = 22.readableSp, fontWeight = FontWeight.Medium)
-                if (entry != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (k) entry.summaryKm else entry.summaryEn, fontSize = 14.readableSp, lineHeight = 23.readableSp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(if (k) entry.summaryEn else entry.summaryKm, fontSize = 14.readableSp, lineHeight = 23.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(12.dp))
+                val scrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScrollbar(scrollState)
+                        .verticalScroll(scrollState)
+                        .padding(end = 10.dp)
+                        .testTag("learn-more-scroll"),
+                ) {
+                    SelectionContainer {
+                        Column {
+                            Text(event.title(k), fontSize = 16.readableSp, lineHeight = 22.readableSp, fontWeight = FontWeight.Medium)
+                            if (entry != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(if (k) entry.summaryKm else entry.summaryEn, fontSize = 14.readableSp, lineHeight = 23.readableSp)
+                                Spacer(Modifier.height(12.dp))
+                                Text(if (k) entry.summaryEn else entry.summaryKm, fontSize = 14.readableSp, lineHeight = 23.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(24.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    AskAiButton(k, onClick = { launchOnlineSearch(context, event, k) })
-                    TextButton(onClick = onDismiss) { Text(L.text("ui.close.7df7dc", k)) }
+                Spacer(Modifier.height(16.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("learn-more-actions"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AskAiButton(k, Modifier.testTag("learn-more-ask-ai")) { launchOnlineSearch(context, event, k) }
+                    TextButton(onClick = onDismiss, modifier = Modifier.testTag("learn-more-close")) { Text(L.text("ui.close.7df7dc", k)) }
                 }
             }
         }

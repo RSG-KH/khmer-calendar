@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.inspector.WindowInspector
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -22,6 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
 import java.io.File
 import java.time.LocalDate
@@ -185,4 +188,72 @@ class CompactLayoutTest {
         compose.onNodeWithText(L.text("ui.listed_in_cambodia_s_official_year_holiday_calendar.044398", true, "year" to CalendarWords.number(2026, true))).performScrollTo().assertIsDisplayed()
         screenshot("event-details-light")
     }
+    @Config(sdk = [32], qualifiers = "w320dp-h640dp-xhdpi", shadows = [NoOpMagnifierShadow::class])
+    @Test fun longLearnMorePopupScrollsWhileKeepingHeaderAndActionsPinned() {
+        start(khmer = true)
+        compose.onNodeWithText(L.text("ui.events.11d867", true)).performClick()
+        compose.onNodeWithText(L.text("ui.search_events.08c608", true)).performTextInput("Sambor")
+        val event = EventRepository.forDate(LocalDate.of(2026, 7, 8)).single { it.id == "sambor_prei_kuk_unesco" }
+        val entry = checkNotNull(RecurringEvents.knowledgeById[event.id])
+        compose.onNodeWithText(event.titleKm).performClick()
+        val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard.clearPrimaryClip()
+        compose.onNode(hasText("ថ្ងៃពុធ ទី៨ ខែកក្កដា", substring = true) and hasAnyAncestor(isDialog())).performTouchInput { longClick() }
+        compose.onNode(isDialog()).performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft) }
+        val copiedEventDate = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue("Expected non-blank selected text from EventDialog date block, got: $copiedEventDate", copiedEventDate.isNotBlank())
+        assertTrue("ថ្ងៃពុធ ទី៨ ខែកក្កដា ២០២៦".contains(copiedEventDate))
+
+        clipboard.clearPrimaryClip()
+        compose.onNode(hasText(event.titleEn, substring = true) and hasAnyAncestor(isDialog())).performTouchInput { longClick() }
+        compose.onNode(isDialog()).performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft) }
+        val copiedEventEn = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue("Expected non-blank selected text from EventDialog detail block, got: $copiedEventEn", copiedEventEn.isNotBlank())
+        assertTrue("${event.titleEn} (2017)".contains(copiedEventEn))
+
+        compose.onNodeWithText(L.text("ui.learn_more", true)).performClick()
+        compose.onNodeWithTag("learn-more-header").assertIsDisplayed()
+        compose.onNodeWithTag("learn-more-ask-ai").assertIsDisplayed()
+        compose.onNodeWithTag("learn-more-close").assertIsDisplayed()
+        val headerBefore = compose.onNodeWithTag("learn-more-header").getUnclippedBoundsInRoot()
+        val actionsBefore = compose.onNodeWithTag("learn-more-actions").getUnclippedBoundsInRoot()
+        assertTrue(actionsBefore.top > headerBefore.bottom)
+        screenshot("learn-more-top-km")
+        clipboard.clearPrimaryClip()
+        compose.onNode(hasText(event.titleKm) and hasAnyAncestor(hasTestTag("learn-more-scroll"))).performTouchInput { longClick() }
+        compose.onNode(isDialog()).performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft) }
+        val copiedTitleWord = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue("Expected non-blank selected text from title, got: $copiedTitleWord", copiedTitleWord.isNotBlank())
+        assertTrue(event.titleKm.contains(copiedTitleWord))
+
+        clipboard.clearPrimaryClip()
+        compose.onNodeWithText(entry.summaryKm).performTouchInput { longClick() }
+        compose.onNode(isDialog()).performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft) }
+        val copiedKmWord = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue("Expected non-blank selected text from Khmer summary, got: $copiedKmWord", copiedKmWord.isNotBlank())
+        assertTrue(entry.summaryKm.contains(copiedKmWord))
+
+        compose.onNodeWithText(entry.summaryEn).performScrollTo().assertIsDisplayed()
+        repeat(3) { compose.onNodeWithTag("learn-more-scroll").performTouchInput { swipeUp() } }
+        assertEquals(headerBefore, compose.onNodeWithTag("learn-more-header").getUnclippedBoundsInRoot())
+        assertEquals(actionsBefore, compose.onNodeWithTag("learn-more-actions").getUnclippedBoundsInRoot())
+        clipboard.clearPrimaryClip()
+        compose.onNodeWithText(entry.summaryEn).performTouchInput { longClick() }
+        compose.onNode(isDialog()).performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft) }
+        val copiedSummaryWord = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue("Expected non-blank selected text from summary, got: $copiedSummaryWord", copiedSummaryWord.isNotBlank())
+        assertTrue(entry.summaryEn.contains(copiedSummaryWord))
+
+        screenshot("learn-more-bottom-km")
+        compose.onNodeWithTag("learn-more-close").performClick()
+        compose.onNodeWithTag("learn-more-header").assertDoesNotExist()
+    }
+}
+
+@Implements(android.widget.Magnifier::class)
+class NoOpMagnifierShadow {
+    @Implementation fun show(sourceCenterX: Float, sourceCenterY: Float) {}
+    @Implementation fun show(sourceCenterX: Float, sourceCenterY: Float, magnifierCenterX: Float, magnifierCenterY: Float) {}
+    @Implementation fun update() {}
+    @Implementation fun dismiss() {}
 }
