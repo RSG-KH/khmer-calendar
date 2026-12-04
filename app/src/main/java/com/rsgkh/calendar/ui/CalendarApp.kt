@@ -582,7 +582,7 @@ private fun CalendarHeader(
 private fun CalendarMonthBody(settings: AppSettings, hasCustom: Boolean, grid: @Composable () -> Unit) {
     val k = settings.khmer
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    Column(Modifier.padding(start = 10.dp, end = 10.dp, top = if (isLandscape) 8.dp else 16.dp, bottom = if (isLandscape) 6.dp else 10.dp)) {
+    Column(Modifier.padding(start = CalendarHorizontalInset, end = CalendarHorizontalInset, top = if (isLandscape) 8.dp else 16.dp, bottom = if (isLandscape) 6.dp else 10.dp)) {
         grid()
         HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = if (isLandscape) 3.dp else 5.dp), color = MaterialTheme.colorScheme.outlineVariant)
         val spacing = if (hasCustom && settings.showHolyDaysInCalendar) (if (isLandscape) 6.dp else 8.dp) else (if (isLandscape) 10.dp else 14.dp)
@@ -648,11 +648,11 @@ private fun rememberMonthCardAssets(month: YearMonth, showHolyDays: Boolean): Mo
 @Composable
 private fun CalendarMonthCard(
     month: YearMonth, selected: LocalDate, today: LocalDate, gridEvents: List<CalendarEvent>,
-    settings: AppSettings, assets: MonthCardAssets, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
+    settings: AppSettings, assets: MonthCardAssets, gridWidth: Dp, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Surface(modifier = Modifier.padding(bottom = if (isLandscape) 4.dp else 10.dp), shape = CardShape, color = MaterialTheme.colorScheme.surface) {
-        Box(Modifier.fillMaxWidth().clip(CardShape).testTag("calendar-month-card")) {
+        Box(Modifier.fillMaxWidth().testTag("calendar-month-card")) {
             val aprilOldZodiac = assets.aprilOldZodiac
             if (aprilOldZodiac != null) {
                 val alpha = zodiacAlpha()
@@ -693,7 +693,7 @@ private fun CalendarMonthCard(
                 )
             }
             CalendarMonthBody(settings, gridEvents.any { it.kind == EventKind.CUSTOM }) {
-                MonthGrid(month, selected, today, gridEvents, settings, assets, onSelect, onPrevious, onNext)
+                MonthGrid(month, selected, today, gridEvents, settings, assets, gridWidth, onSelect, onPrevious, onNext)
             }
         }
     }
@@ -743,13 +743,13 @@ private fun CalendarScreen(
                 Spacer(Modifier.height(calendarReferenceGridHeight()))
             }
         }
-    }) { calendarWidth, contentWidth ->
+    }) { calendarWidth, contentWidth, gridWidth ->
         if (isLandscape) {
             Row(Modifier.width(contentWidth).fillMaxHeight().padding(horizontal = if (isTablet) CalendarSideMargin else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(CalendarColumnGap)) {
                 Column(Modifier.width(calendarWidth).fillMaxHeight().verticalScroll(calendarPaneScroll).testTag("calendar-pane-scroll")) {
                     CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
-                    CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, onSelect, onPrevious, onNext)
+                    CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, gridWidth, onSelect, onPrevious, onNext)
                     if (isTablet) {
                         val selectedEvents = remember(selected, listEvents) { listEvents.filter { it.date == selected } }
                         val selectedInfo = remember(selected) { KhmerDateDetails.fromGregorian(selected) }
@@ -836,10 +836,10 @@ private fun CalendarScreen(
         } else {
             Column(Modifier.width(contentWidth).fillMaxHeight()) {
                 CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(10.dp, 0.dp, 10.dp, 24.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(start = CalendarHorizontalInset, end = CalendarHorizontalInset, bottom = 24.dp)) {
                     // A separate content type keeps the card's slot from being reused for event days.
                     item(key = "month-card", contentType = "month-card") {
-                        CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, onSelect, onPrevious, onNext)
+                        CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, gridWidth, onSelect, onPrevious, onNext)
                     }
                     val days = listEvents.groupBy { it.date }.values.toList()
                     val todayInDays = days.any { it.first().date == today }
@@ -857,7 +857,7 @@ private fun CalendarScreen(
 }
 
 @Composable
-private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, events: List<CalendarEvent>, settings: AppSettings, assets: MonthCardAssets, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, events: List<CalendarEvent>, settings: AppSettings, assets: MonthCardAssets, gridWidth: Dp, onSelect: (LocalDate) -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
     val k = settings.khmer
     val config = LocalConfiguration.current
     val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -867,116 +867,114 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate, e
     val firstOffset = calendarFirstDayOffset(month, settings.mondayFirst)
     val byDate = remember(events) { events.groupBy { it.date } }
     val lunarDates = assets.lunarDates
-    BoxWithConstraints(Modifier.testTag("month-grid").pointerInput(month) {
+    val gridModifier = Modifier.testTag("month-grid").pointerInput(month) {
         var drag = 0f
         detectHorizontalDragGestures(onDragStart = { drag = 0f }, onHorizontalDrag = { change, amount -> change.consume(); drag += amount }, onDragEnd = {
             if (abs(drag) > 80.dp.toPx()) { if (drag < 0) onNext() else onPrevious() }
         })
-    }) {
-        val density = LocalDensity.current
-        val gridWidth = maxWidth
-        val cellAvailableWidth = gridWidth / 7 - CalendarCellPadding * 2
-        val cellAvailableWidthPx = with(density) { cellAvailableWidth.toPx() }
-        val baseMarkSize = when {
-            isTablet && isLandscape -> 8.25.dp
-            isTablet -> 10.0.dp
-            isLandscape -> 7.0.dp
-            else -> 8.0.dp
+    }
+    val density = LocalDensity.current
+    val cellAvailableWidth = gridWidth / 7 - CalendarCellPadding * 2
+    val cellAvailableWidthPx = with(density) { cellAvailableWidth.toPx() }
+    val baseMarkSize = when {
+        isTablet && isLandscape -> 8.25.dp
+        isTablet -> 10.0.dp
+        isLandscape -> 7.0.dp
+        else -> 8.0.dp
+    }
+    val markSpacing = when {
+        isTablet -> 2.5.dp
+        cellAvailableWidth < 42.dp -> 1.5.dp
+        else -> 2.0.dp
+    }
+    val markScale = 1f + (density.fontScale.coerceAtLeast(1f) - 1f) * 0.4f
+    val cornerSafeInset = if (isPhoneLandscape) 3.25.dp else 4.0.dp
+    val maxGridMarkSize = ((cellAvailableWidth - cornerSafeInset * 2 - markSpacing * 2) / 3).coerceAtLeast(0.dp)
+    val markSize = minOf(baseMarkSize * markScale, maxGridMarkSize)
+    val markRowHeight = markSize + 0.5.dp
+    val lunarMeasurer = assets.measurer
+    val lunarFontSize = (if (isPhoneLandscape) 7 else 9).readableSp
+    val lunarLineHeight = (if (isPhoneLandscape) 9 else 10).readableSp
+    val lunarTextStyle = LocalTextStyle.current.copy(fontSize = lunarFontSize, lineHeight = lunarLineHeight)
+    val safetyPaddingPx = with(density) { 1.dp.toPx() }
+    val useCompactLunar = remember(lunarDates, month, today, k, settings.showLunar, cellAvailableWidthPx, lunarTextStyle, density, lunarMeasurer) {
+        settings.showLunar && k && lunarDates.withIndex().any { (index, lunar) ->
+            lunarMeasurer.measure(
+                lunar.shortLabel(true),
+                lunarTextStyle.copy(fontWeight = if (month.atDay(index + 1) == today) FontWeight.Bold else lunarTextStyle.fontWeight),
+                softWrap = false, maxLines = 1
+            ).size.width > cellAvailableWidthPx - safetyPaddingPx
         }
-        val markSpacing = when {
-            isTablet -> 2.5.dp
-            cellAvailableWidth < 42.dp -> 1.5.dp
-            else -> 2.0.dp
-        }
-        val markScale = 1f + (density.fontScale.coerceAtLeast(1f) - 1f) * 0.4f
-        val cornerSafeInset = if (isPhoneLandscape) 3.25.dp else 4.0.dp
-        val maxGridMarkSize = ((cellAvailableWidth - cornerSafeInset * 2 - markSpacing * 2) / 3).coerceAtLeast(0.dp)
-        val markSize = minOf(baseMarkSize * markScale, maxGridMarkSize)
-        val markRowHeight = markSize + 0.5.dp
-        val lunarMeasurer = assets.measurer
-        val lunarFontSize = (if (isPhoneLandscape) 7 else 9).readableSp
-        val lunarLineHeight = (if (isPhoneLandscape) 9 else 10).readableSp
-        val lunarTextStyle = LocalTextStyle.current.copy(fontSize = lunarFontSize, lineHeight = lunarLineHeight)
-        val safetyPaddingPx = with(density) { 1.dp.toPx() }
-        val useCompactLunar = remember(lunarDates, month, today, k, settings.showLunar, cellAvailableWidthPx, lunarTextStyle, density, lunarMeasurer) {
-            settings.showLunar && k && lunarDates.withIndex().any { (index, lunar) ->
-                lunarMeasurer.measure(
-                    lunar.shortLabel(true),
-                    lunarTextStyle.copy(fontWeight = if (month.atDay(index + 1) == today) FontWeight.Bold else lunarTextStyle.fontWeight),
-                    softWrap = false, maxLines = 1
-                ).size.width > cellAvailableWidthPx - safetyPaddingPx
-            }
-        }
-        Column {
-            CalendarWeekdayHeader(settings, availableWidth = gridWidth, measurer = assets.measurer)
-            repeat(calendarWeekCount(month, settings.mondayFirst)) { week ->
-                Row(Modifier.fillMaxWidth()) {
-                    repeat(7) { column ->
-                        val day = week * 7 + column - firstOffset + 1
-                        if (day !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f)) else {
-                            val date = month.atDay(day)
-                            val lunar = lunarDates[day - 1]
-                            val entries = byDate[date].orEmpty()
-                            val active = date == selected
-                            val isToday = date == today
-                            val holiday = entries.any { it.kind == EventKind.HOLIDAY }
-                            val isSunday = date.dayOfWeek == DayOfWeek.SUNDAY
-                            val isHoliday = holiday || (settings.highlightSunday && isSunday)
-                            val colors = MaterialTheme.colorScheme
-                            Box(
-                                Modifier.weight(1f).padding(CalendarCellPadding).clip(RoundedCornerShape(if (isPhoneLandscape) 8.dp else 11.dp))
-                                    .background(if (isToday) colors.primary.copy(alpha = 0.15f) else Color.Transparent)
-                                    .then(if (active) Modifier.border(1.dp, colors.primary, RoundedCornerShape(if (isPhoneLandscape) 8.dp else 11.dp)) else Modifier)
-                                    .clickable { onSelect(date) }
-                                    .testTag("calendar-cell-$date")
-                                    .semantics(mergeDescendants = true) {
-                                        contentDescription = if (k) {
-                                            "${dateLabel(date, true)} ${lunar.fullLabel(true)}. ${entries.joinToString(" ") { it.title(true) }}"
-                                        } else {
-                                            "${dateLabel(date, false)}, ${lunar.fullLabel(false)}. ${entries.joinToString { it.title(false) }}"
-                                        }
-                                        this.selected = active
-                                    }
-                                    .height(cellHeight),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val lotus = if (settings.showHolyDaysInCalendar && lunar.isHolyDay) assets.lotus(lunar) else null
-                                if (lotus != null) {
-                                    Image(lotus, contentDescription = null,
-                                        modifier = Modifier.matchParentSize().padding(1.dp).scale(if (isPhoneLandscape) 0.90f else 1.0f), contentScale = ContentScale.Fit, alpha = 0.30f)
-                                }
-                                Column(Modifier.fillMaxWidth().offset(y = if (isPhoneLandscape) (-0.5).dp else (-1.0).dp).padding(vertical = if (isLandscape) 0.dp else 0.5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                    Text(number(day, k), color = if (isHoliday) colors.tertiary else colors.onSurface,
-                                        fontSize = (if (isPhoneLandscape) 13 else 16).readableSp, lineHeight = (if (isPhoneLandscape) 15 else 17).sp, maxLines = 1,
-                                        fontWeight = when {
-                                            isToday -> FontWeight.ExtraBold
-                                            isHoliday -> FontWeight.SemiBold
-                                            else -> FontWeight.Medium
-                                        })
-                                    if (settings.showLunar) {
-                                        Text(
-                                            if (useCompactLunar) lunar.compactLabel(k) else lunar.shortLabel(k),
-                                            modifier = Modifier.offset(y = if (isPhoneLandscape) (-1.5).dp else (-1).dp),
-                                            color = colors.onSurfaceVariant,
-                                            fontSize = lunarFontSize,
-                                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                            lineHeight = lunarLineHeight,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    val markKinds = entries.map { it.kind }.distinct().take(4)
-                                    val cellMarkSpacing = if (markKinds.size == 4 && cellAvailableWidth < 46.dp) 1.0.dp else markSpacing
-                                    val cellMarkSize = if (markKinds.size <= 3) {
-                                        markSize
+    }
+    Column(gridModifier) {
+        CalendarWeekdayHeader(settings, availableWidth = gridWidth, measurer = assets.measurer)
+        repeat(calendarWeekCount(month, settings.mondayFirst)) { week ->
+            Row(Modifier.fillMaxWidth()) {
+                repeat(7) { column ->
+                    val day = week * 7 + column - firstOffset + 1
+                    if (day !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f)) else {
+                        val date = month.atDay(day)
+                        val lunar = lunarDates[day - 1]
+                        val entries = byDate[date].orEmpty()
+                        val active = date == selected
+                        val isToday = date == today
+                        val holiday = entries.any { it.kind == EventKind.HOLIDAY }
+                        val isSunday = date.dayOfWeek == DayOfWeek.SUNDAY
+                        val isHoliday = holiday || (settings.highlightSunday && isSunday)
+                        val colors = MaterialTheme.colorScheme
+                        Box(
+                            Modifier.weight(1f).padding(CalendarCellPadding).clip(RoundedCornerShape(if (isPhoneLandscape) 8.dp else 11.dp))
+                                .background(if (isToday) colors.primary.copy(alpha = 0.15f) else Color.Transparent)
+                                .then(if (active) Modifier.border(1.dp, colors.primary, RoundedCornerShape(if (isPhoneLandscape) 8.dp else 11.dp)) else Modifier)
+                                .clickable { onSelect(date) }
+                                .testTag("calendar-cell-$date")
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = if (k) {
+                                        "${dateLabel(date, true)} ${lunar.fullLabel(true)}. ${entries.joinToString(" ") { it.title(true) }}"
                                     } else {
-                                        minOf(markSize, ((cellAvailableWidth - cornerSafeInset * 2 - cellMarkSpacing * 3) / 4).coerceAtLeast(0.dp))
+                                        "${dateLabel(date, false)}, ${lunar.fullLabel(false)}. ${entries.joinToString { it.title(false) }}"
                                     }
-                                    Row(Modifier.height(markRowHeight), horizontalArrangement = Arrangement.spacedBy(cellMarkSpacing), verticalAlignment = Alignment.CenterVertically) {
-                                        markKinds.forEach {
-                                            EventMark(it, eventColor(it), sizeDp = cellMarkSize, modifier = Modifier.testTag("calendar-mark-$date-${it.name.lowercase()}"))
-                                        }
+                                    this.selected = active
+                                }
+                                .height(cellHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val lotus = if (settings.showHolyDaysInCalendar && lunar.isHolyDay) assets.lotus(lunar) else null
+                            if (lotus != null) {
+                                Image(lotus, contentDescription = null,
+                                    modifier = Modifier.matchParentSize().padding(1.dp).scale(if (isPhoneLandscape) 0.90f else 1.0f), contentScale = ContentScale.Fit, alpha = 0.30f)
+                            }
+                            Column(Modifier.fillMaxWidth().offset(y = if (isPhoneLandscape) (-0.5).dp else (-1.0).dp).padding(vertical = if (isLandscape) 0.dp else 0.5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                Text(number(day, k), color = if (isHoliday) colors.tertiary else colors.onSurface,
+                                    fontSize = (if (isPhoneLandscape) 13 else 16).readableSp, lineHeight = (if (isPhoneLandscape) 15 else 17).sp, maxLines = 1,
+                                    fontWeight = when {
+                                        isToday -> FontWeight.ExtraBold
+                                        isHoliday -> FontWeight.SemiBold
+                                        else -> FontWeight.Medium
+                                    })
+                                if (settings.showLunar) {
+                                    Text(
+                                        if (useCompactLunar) lunar.compactLabel(k) else lunar.shortLabel(k),
+                                        modifier = Modifier.offset(y = if (isPhoneLandscape) (-1.5).dp else (-1).dp),
+                                        color = colors.onSurfaceVariant,
+                                        fontSize = lunarFontSize,
+                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                        lineHeight = lunarLineHeight,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                val markKinds = entries.map { it.kind }.distinct().take(4)
+                                val cellMarkSpacing = if (markKinds.size == 4 && cellAvailableWidth < 46.dp) 1.0.dp else markSpacing
+                                val cellMarkSize = if (markKinds.size <= 3) {
+                                    markSize
+                                } else {
+                                    minOf(markSize, ((cellAvailableWidth - cornerSafeInset * 2 - cellMarkSpacing * 3) / 4).coerceAtLeast(0.dp))
+                                }
+                                Row(Modifier.height(markRowHeight), horizontalArrangement = Arrangement.spacedBy(cellMarkSpacing), verticalAlignment = Alignment.CenterVertically) {
+                                    markKinds.forEach {
+                                        EventMark(it, eventColor(it), sizeDp = cellMarkSize, modifier = Modifier.testTag("calendar-mark-$date-${it.name.lowercase()}"))
                                     }
                                 }
                             }

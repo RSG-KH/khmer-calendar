@@ -19,10 +19,11 @@ import java.time.YearMonth
 
 private enum class CalendarSlot { Sizing, Content }
 internal val CalendarCellPadding = 1.dp
+internal val CalendarHorizontalInset = 10.dp
 internal val CalendarColumnGap = 12.dp
 internal val CalendarSideMargin = 12.dp
 private val CalendarPortraitMaxWidth = 640.dp
-private val CalendarPortraitPadding = 20.dp
+private val CalendarPortraitPadding = CalendarHorizontalInset * 2
 private const val CalendarReferenceWeekRows = 5
 
 /** Size from a fixed five-row reference, independent of the displayed month's row/event count. */
@@ -31,7 +32,7 @@ internal fun CalendarContentLayout(
     isLandscape: Boolean,
     isTablet: Boolean,
     referenceCard: @Composable () -> Unit,
-    content: @Composable (calendarWidth: Dp, contentWidth: Dp) -> Unit,
+    content: @Composable (calendarWidth: Dp, contentWidth: Dp, gridWidth: Dp) -> Unit,
 ) {
     SubcomposeLayout(Modifier.fillMaxSize().testTag("calendar-content")) { constraints ->
         val sideMargins = if (isTablet && isLandscape) CalendarSideMargin * 2 else 0.dp
@@ -54,9 +55,13 @@ internal fun CalendarContentLayout(
         } else {
             minOf(availableWidth, CalendarPortraitMaxWidth, columnCap + CalendarPortraitPadding)
         }
+        // Layout modifiers round each edge independently. In portrait the list also insets the card.
+        val horizontalPaddingPx = 2 * CalendarHorizontalInset.roundToPx()
+        val cardWidthPx = if (isLandscape) calendarWidth.roundToPx() else contentWidth.roundToPx() - horizontalPaddingPx
+        val gridWidth = (cardWidthPx - horizontalPaddingPx).coerceAtLeast(0).toDp()
         val visible = subcompose(CalendarSlot.Content) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                content(calendarWidth, contentWidth)
+                content(calendarWidth, contentWidth, gridWidth)
             }
         }.single().measure(constraints)
         layout(visible.width, visible.height) { visible.placeRelative(0, 0) }

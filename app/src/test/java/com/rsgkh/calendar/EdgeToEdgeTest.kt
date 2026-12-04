@@ -34,6 +34,9 @@ class EdgeToEdgeTest {
         Robolectric.buildActivity(MainActivity::class.java).create().use { controller ->
             val activity = controller.get()
             val window = activity.window
+            val activityInfo = activity.packageManager.getActivityInfo(activity.componentName, 0)
+            assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+                activityInfo.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
             assertEquals(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
                 window.attributes.layoutInDisplayCutoutMode)
             assertTrue(window.isNavigationBarContrastEnforced)

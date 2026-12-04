@@ -30,9 +30,8 @@ import kotlin.math.roundToInt
 /**
  * Weekday headings sized so every label fits its column.
  *
- * @param availableWidth Must equal the width this header is laid out at; pass
- *   `BoxWithConstraints.maxWidth` from the enclosing layout. When null, the header measures its
- *   own width with an extra `BoxWithConstraints`.
+ * @param availableWidth Width assigned to the header by its parent. When null, the header
+ *   obtains its width with a `BoxWithConstraints`.
  * @param measurer Measures the labels while fitting them; pass one remembered outside a lazy item
  *   so its cache survives the item scrolling away. When null, the header remembers its own.
  */
