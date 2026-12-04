@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [32])
@@ -419,7 +420,7 @@ class EventRepositoryTest {
         val regularFestival = RecurringEvents.knowledgeById.getValue(ordinary2021.id)
         assertEquals(LocalizedText(regularFestival.summaryKm, regularFestival.summaryEn), RecurringEvents.summaryForOccurrence(ordinary2021))
 
-        // Public note / validation guards: unknown noteId, malformed holidayNotes, malformed holidayEntries, un-authored cancellation citation.
+        // Public note / JSON string validation guards: unknown noteId, malformed holidayNotes/holidayEntries/names/knowledge.
         assertThrows(IllegalArgumentException::class.java) {
             RecurringEvents.parseCatalogText(
                 """{"schemaVersion":4,"dataVersion":"0.6.1","sources":[],"events":[],"holidayCalendars":[{"year":2026,"coverage":"partial","sourceIds":[],"holidays":[{"id":"h1","names":{"en":"X","km":"ក"},"dates":["2026-01-01"],"noteId":"missing"}]}],"overrides":[]}"""
@@ -427,6 +428,31 @@ class EventRepositoryTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             RecurringEvents.parseHolidaySummariesText("""{"formatVersion":2,"entries":[],"holidayEntries":[{"year":2020,"holidayIds":[],"summary_km":"ក","summary_en":"A"}]}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseCatalogText(
+                """{"schemaVersion":4,"dataVersion":"0.6.1","holidayNotes":{"bad":{"km":{},"en":123}},"sources":[],"events":[],"holidayCalendars":[],"overrides":[]}"""
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseCatalogText(
+                """{"schemaVersion":4,"dataVersion":"0.6.1","holidayNotes":{"ok":{"km":"ក","en":"A","question":{"km":{},"en":123}}},"sources":[],"events":[],"holidayCalendars":[],"overrides":[]}"""
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseCatalogText(
+                """{"schemaVersion":4,"dataVersion":"0.6.1","sources":[],"events":[{"id":"bad","kind":"observance","names":{"km":{},"en":123},"sourceIds":[]}],"holidayCalendars":[],"overrides":[]}"""
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseHolidaySummariesText(
+                """{"formatVersion":2,"entries":[],"holidayEntries":[{"year":2020,"holidayIds":["2020_khmer_new_year_compensatory_1"],"summary_km":{},"summary_en":123}]}"""
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseKnowledgeText(
+                """{"formatVersion":2,"entries":[{"id":"bad","category":"tradition","summary_km":{},"summary_en":123}]}"""
+            )
         }
     }
 
@@ -520,17 +546,132 @@ class EventRepositoryTest {
             assertEquals(expectedSources, result.sourceIds.sorted())
             assertTrue(result.titleEn.endsWith("10:48 AM (Official time)"))
         }
+        // Insertion-ordered anchor evaluation matches Manager and PWA when 2012 and 2026 overrides both target June 10, 2026.
+        val collidingEvent = CatalogEvent(
+            id = "colliding_festival",
+            kind = "traditional",
+            names = CatalogNames(en = "Colliding Festival", km = "ពិធីសាកល្បង"),
+            sourceIds = listOf("base-src"),
+            rule = RecurringEvents.parseRule(JSONObject("""{"type":"solar","month":6,"day":10,"fromYear":1800,"throughYear":2200}"""), "colliding_festival"),
+        )
+        val override2012 = CatalogOverride("colliding_festival", 2012, listOf("2026-06-10"), "override-2012", "Anchored in 2012")
+        val override2026 = CatalogOverride("colliding_festival", 2026, listOf("2026-06-10"), "override-2026", "Anchored in 2026")
+        for (orderedOverrides in listOf(listOf(override2012, override2026), listOf(override2026, override2012))) {
+            val collisionFixture = raw.copy(
+                events = listOf(collidingEvent),
+                overrides = orderedOverrides,
+                holidayCalendars = emptyList(),
+                newYearArrivals = emptyList(),
+            )
+            val resolved = EventRepository.evaluateCatalog(collisionFixture, 2026)
+                .single { it.eventId == "colliding_festival" && it.date == LocalDate.of(2026, 6, 10) }
+            assertEquals(DateBasis.CORRECTED, resolved.basis)
+            assertEquals(listOf("override-2012"), resolved.sourceIds)
+        }
     }
 
+    private fun canonicalCatalogRow(row: CalendarEvent): String =
+        listOf(
+            row.date.toString(),
+            row.id,
+            row.eventId.orEmpty(),
+            row.titleEn,
+            row.titleKm,
+            row.kind.name,
+            row.basis.name.lowercase(),
+            row.sourceIds.distinct().sorted().joinToString(","),
+        ).joinToString("\u001f")
+
     @Test fun full401YearCatalogAndHolyDayCountsMatchManagerPreview() {
+        val us = "\u001f"
+        val rs = "\u001e"
+        val gs = "\u001d"
+        fun fmtNote(note: PublicHolidayNote?): String =
+            if (note == null) "" else listOf(note.km, note.en, note.question?.km.orEmpty(), note.question?.en.orEmpty()).joinToString(rs)
+        fun fmtCancelled(cancelled: CancelledLeave?): String =
+            if (cancelled == null) "" else listOf(cancelled.citationEn.orEmpty(), cancelled.citationKm.orEmpty(), fmtNote(cancelled.displayNote)).joinToString(gs)
+
+        val catalogDigest = MessageDigest.getInstance("SHA-256")
+        val fullDigest = MessageDigest.getInstance("SHA-256")
         var catalogCount = 0
         var holyCount = 0
         for (year in 1800..2200) {
             val all = EventRepository.forYear(year)
-            holyCount += all.count { it.kind == EventKind.HOLY_DAY }
-            catalogCount += all.count { it.kind != EventKind.HOLY_DAY }
+            val catalogRows = all.filter { it.kind != EventKind.HOLY_DAY }
+            holyCount += all.size - catalogRows.size
+            catalogCount += catalogRows.size
+
+            catalogRows.map(::canonicalCatalogRow).sorted().forEach { line ->
+                catalogDigest.update((line + "\n").toByteArray(Charsets.UTF_8))
+            }
+
+            all.map { row ->
+                val summary = RecurringEvents.summaryForOccurrence(row)
+                listOf(
+                    row.date.toString(),
+                    row.id,
+                    row.eventId.orEmpty(),
+                    row.kind.name,
+                    row.basis.name.lowercase(),
+                    row.titleEn,
+                    row.titleKm,
+                    row.sourceIds.distinct().sorted().joinToString(","),
+                    row.officialSourceUrl.orEmpty(),
+                    row.citationEn.orEmpty(),
+                    row.citationKm.orEmpty(),
+                    fmtNote(row.displayNote),
+                    fmtCancelled(row.cancelledLeave),
+                    summary?.km.orEmpty(),
+                    summary?.en.orEmpty(),
+                ).joinToString(us)
+            }.sorted().forEach { line ->
+                fullDigest.update((line + "\n").toByteArray(Charsets.UTF_8))
+            }
         }
         assertEquals(30605, catalogCount)
         assertEquals(19839, holyCount)
+        // Cross-repo parity digests across 1800–2200: 30,605 catalog rows matching Manager & PWA, plus all 50,444 occurrences matching PWA (HOLY_DAY id normalized as "sil").
+        assertEquals(
+            "27c15b66ca6f98e5579b642b050b0d383d8cb93e39d421ca09931062d21a9127",
+            catalogDigest.digest().joinToString("") { "%02x".format(it) },
+        )
+        assertEquals(
+            "f8908c82b16af2c585e43397647758ad98fff15ea31d5e169a94a243b0c82e85",
+            fullDigest.digest().joinToString("") { "%02x".format(it) },
+        )
+    }
+
+    @Test fun newYearArrivalClockRemainsAsciiAndKhmerUnderArabicLocale() {
+        val previous = Locale.getDefault(Locale.Category.FORMAT)
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"))
+            assertEquals("8:48 PM (Official time)", formatNewYearArrivalTime(20, 48, null, isOfficial = true, isKhmer = false))
+            assertEquals("ម៉ោង ០៨:៤៨ យប់ (ម៉ោងផ្លូវការ)", formatNewYearArrivalTime(20, 48, null, isOfficial = true, isKhmer = true))
+            assertEquals("10:17:24 PM (Official time)", formatNewYearArrivalTime(22, 17, 24, isOfficial = true, isKhmer = false))
+            assertEquals("ម៉ោង ១០:១៧:២៤ យប់ (ម៉ោងផ្លូវការ)", formatNewYearArrivalTime(22, 17, 24, isOfficial = true, isKhmer = true))
+            assertEquals("4:48 PM (Estimated time)", formatNewYearArrivalTime(16, 48, null, isOfficial = false, isKhmer = false))
+            assertEquals("ម៉ោង ០៤:៤៨ ល្ងាច (ម៉ោងប៉ាន់ស្មាន)", formatNewYearArrivalTime(16, 48, null, isOfficial = false, isKhmer = true))
+
+            val april2020 = EventRepository.evaluateCatalog(RecurringEvents.catalog, 2020)
+                .single { it.id == "khmer_new_year_1" }
+            assertEquals("Khmer New Year – Moha Sankranta 8:48 PM (Official time)", april2020.titleEn)
+            assertEquals("ពិធី​បុណ្យ​ចូល​ឆ្នាំ​ថ្មី ប្រពៃណី​ជាតិ – មហា​សង្ក្រាន្ត ម៉ោង ០៨:៤៨ យប់ (ម៉ោងផ្លូវការ)", april2020.titleKm)
+
+            val repo = CatalogRepository(RecurringEvents.catalog)
+            val digest = MessageDigest.getInstance("SHA-256")
+            for (year in 1800..2200) {
+                repo.buildYear(year)
+                    .filter { it.kind != EventKind.HOLY_DAY }
+                    .map(::canonicalCatalogRow)
+                    .sorted()
+                    .forEach { digest.update((it + "\n").toByteArray(Charsets.UTF_8)) }
+            }
+            assertEquals(
+                "27c15b66ca6f98e5579b642b050b0d383d8cb93e39d421ca09931062d21a9127",
+                digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) },
+            )
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previous)
+        }
     }
 }

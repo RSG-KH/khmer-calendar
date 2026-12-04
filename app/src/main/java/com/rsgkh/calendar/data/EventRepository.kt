@@ -69,8 +69,8 @@ internal class CatalogRepository(private val catalog: CalendarCatalog) {
     private val sourcesMap: Map<String, CatalogSource> = catalog.sources.associateBy { it.id }
     private val eventsMap: Map<String, CatalogEvent> = catalog.events.associateBy { it.id }
     private val holidayCalendars: Map<Int, CatalogHolidayCalendar> = catalog.holidayCalendars.associateBy { it.year }
-    private val overridesByEvent: Map<String, Map<Int, CatalogOverride>> =
-        catalog.overrides.groupBy { it.eventId }.mapValues { (_, list) -> list.associateBy { it.year } }
+    private val overridesByEvent: Map<String, List<CatalogOverride>> =
+        catalog.overrides.groupBy { it.eventId }
     private val arrivalsByYear: Map<Int, CatalogNewYearArrival> =
         catalog.newYearArrivals.filter { it.status == "evidenced" && it.role == "traditional_arrival" && it.localTime != null }
             .associateBy { it.year }
@@ -104,20 +104,20 @@ internal class CatalogRepository(private val catalog: CalendarCatalog) {
         val eventOverrides = overridesByEvent[event.id].orEmpty()
         val anchorStart = maxOf(KhmerCalendar.engine.minYear, year - 2)
         val anchorEnd = minOf(KhmerCalendar.engine.maxYear, year + 2)
-        val anchors = sortedSetOf<Int>()
+        val anchors = linkedSetOf<Int>()
         for (a in anchorStart..anchorEnd) {
             if (a in rule.fromYear..rule.throughYear) anchors.add(a)
         }
-        for ((anchorYear, ov) in eventOverrides) {
-            if (anchorYear in rule.fromYear..rule.throughYear && ov.dates.any { it.startsWith(yearPrefix) }) {
-                anchors.add(anchorYear)
+        for (ov in eventOverrides) {
+            if (ov.year in rule.fromYear..rule.throughYear && ov.dates.any { it.startsWith(yearPrefix) }) {
+                anchors.add(ov.year)
             }
         }
         if (anchors.isEmpty()) return dateEntries
 
         val origDate = if (event.kind == "historical" && event.originalDate != null) LocalDate.parse(event.originalDate) else null
         for (anchor in anchors) {
-            val override = eventOverrides[anchor]
+            val override = eventOverrides.firstOrNull { it.year == anchor }
             val replacement = override?.let { o ->
                 EventDateOverride(
                     o.eventId,
