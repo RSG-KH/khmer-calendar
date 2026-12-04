@@ -3,8 +3,6 @@ package com.rsgkh.calendar.data
 
 import com.rsgkh.calendar.domain.EventRepeat
 import com.rsgkh.calendar.domain.KhmerCalendar
-import com.rsgkh.calendar.domain.khmerNumber
-import com.rsgkh.calendar.domain.toLocalDate
 import com.rsgkh.calendar.engine.EventDateOverride
 import com.rsgkh.calendar.engine.GregorianDate
 import com.rsgkh.calendar.i18n.L
@@ -29,6 +27,12 @@ enum class DateBasis {
     USER;
 }
 
+data class CancelledLeave(
+    val citationEn: String?,
+    val citationKm: String?,
+    val displayNote: PublicHolidayNote? = null,
+)
+
 data class CalendarEvent(
     val id: String,
     val date: LocalDate,
@@ -42,6 +46,8 @@ data class CalendarEvent(
     val citation: String? = null,
     val citationEn: String? = null,
     val citationKm: String? = null,
+    val displayNote: PublicHolidayNote? = null,
+    val cancelledLeave: CancelledLeave? = null,
     val sourceIds: List<String> = emptyList(),
     val customSeriesId: String? = null,
     val repeat: EventRepeat? = null,
@@ -62,8 +68,6 @@ data class SourceInfo(
 internal class CatalogRepository(private val catalog: CalendarCatalog) {
     private val sourcesMap: Map<String, CatalogSource> = catalog.sources.associateBy { it.id }
     private val eventsMap: Map<String, CatalogEvent> = catalog.events.associateBy { it.id }
-    private val staticEvents: List<CatalogEvent> = catalog.events.filter { !it.dates.isNullOrEmpty() }
-    private val recurrenceEvents: List<CatalogEvent> = catalog.events.filter { it.rule != null }
     private val holidayCalendars: Map<Int, CatalogHolidayCalendar> = catalog.holidayCalendars.associateBy { it.year }
     private val overridesByEvent: Map<String, Map<Int, CatalogOverride>> =
         catalog.overrides.groupBy { it.eventId }.mapValues { (_, list) -> list.associateBy { it.year } }
@@ -87,126 +91,76 @@ internal class CatalogRepository(private val catalog: CalendarCatalog) {
         return SourceInfo(url = url, citationEn = citationEn, citationKm = citationKm)
     }
 
-    private fun formatEventNamesForYear(event: CatalogEvent, year: Int): CatalogNames {
-        val base = event.anniversaryBase
-        var names = if (base != null) {
-            val anniversary = year - base
-            CatalogNames(
-                en = event.names.en.replace("{anniversary}", "$anniversary${ordinalSuffix(anniversary)}"),
-                km = event.names.km.replace("{anniversary}", khmerNumber(anniversary)),
-            )
-        } else {
-            event.names
-        }
-        if (event.id == "khmer_new_year_1") {
-            val arrival = resolveNewYearArrival(year, arrivalsByYear)
-            names = CatalogNames(
-                en = "${names.en} ${arrival.titleEn}",
-                km = "${names.km} ${arrival.titleKm}",
-            )
-        }
-        return names
-    }
-
-    private fun formatHolidayNames(h: CatalogHoliday, year: Int, includeArrival: Boolean): CatalogNames {
-        var km = h.names.km
-        var en = h.names.en
-        if (km.contains("{anniversary}") || en.contains("{anniversary}")) {
-            val ev = eventsMap[h.eventId ?: h.id]
-            val base = ev?.anniversaryBase
-            if (base != null) {
-                val anniversary = year - base
-                km = km.replace("{anniversary}", khmerNumber(anniversary))
-                en = en.replace("{anniversary}", "$anniversary${ordinalSuffix(anniversary)}")
+    private fun eventDates(event: CatalogEvent, year: Int): Map<LocalDate, Pair<DateBasis, List<String>>> {
+        val dateEntries = linkedMapOf<LocalDate, Pair<DateBasis, List<String>>>()
+        val yearPrefix = "$year-"
+        for (dateStr in event.dates.orEmpty()) {
+            if (dateStr.startsWith(yearPrefix)) {
+                dateEntries[LocalDate.parse(dateStr)] = DateBasis.RECORDED to event.sourceIds
             }
         }
-        if (includeArrival && (h.eventId == "khmer_new_year_1" || h.id == "khmer_new_year_1")) {
-            val arrival = resolveNewYearArrival(year, arrivalsByYear)
-            km = "$km ${arrival.titleKm}"
-            en = "$en ${arrival.titleEn}"
+
+        val rule = event.rule ?: return dateEntries
+        val eventOverrides = overridesByEvent[event.id].orEmpty()
+        val anchorStart = maxOf(KhmerCalendar.engine.minYear, year - 2)
+        val anchorEnd = minOf(KhmerCalendar.engine.maxYear, year + 2)
+        val anchors = sortedSetOf<Int>()
+        for (a in anchorStart..anchorEnd) {
+            if (a in rule.fromYear..rule.throughYear) anchors.add(a)
         }
-        return CatalogNames(en = en, km = km)
+        for ((anchorYear, ov) in eventOverrides) {
+            if (anchorYear in rule.fromYear..rule.throughYear && ov.dates.any { it.startsWith(yearPrefix) }) {
+                anchors.add(anchorYear)
+            }
+        }
+        if (anchors.isEmpty()) return dateEntries
+
+        val origDate = if (event.kind == "historical" && event.originalDate != null) LocalDate.parse(event.originalDate) else null
+        for (anchor in anchors) {
+            val override = eventOverrides[anchor]
+            val replacement = override?.let { o ->
+                EventDateOverride(
+                    o.eventId,
+                    anchor,
+                    o.dates.map { iso ->
+                        val parts = iso.split('-').map { it.toInt() }
+                        GregorianDate(parts[0], parts[1], parts[2])
+                    }.toTypedArray(),
+                    o.sourceId,
+                    o.reason,
+                )
+            }
+            val occurrences = KhmerCalendar.engine.evaluateRule(anchor, rule, replacement)
+            for (occ in occurrences) {
+                if (occ.date.year != year) continue
+                val date = LocalDate.of(occ.date.year, occ.date.month, occ.date.day)
+                if (origDate != null && date < origDate) continue
+                val sourceId = occ.sourceId
+                if (occ.basis == "source_override" && !sourceId.isNullOrEmpty()) {
+                    val occSources = if (event.id == "khmer_new_year_1") {
+                        (event.sourceIds + sourceId).distinct()
+                    } else {
+                        listOf(sourceId)
+                    }
+                    dateEntries[date] = DateBasis.CORRECTED to occSources
+                } else if (!dateEntries.containsKey(date)) {
+                    dateEntries[date] = DateBasis.CALCULATED to event.sourceIds
+                }
+            }
+        }
+        return dateEntries
     }
 
     fun buildYear(year: Int): List<CalendarEvent> {
         val events = mutableListOf<CalendarEvent>()
 
-        // 1. Static date-backed events (Chinese festivals & UNESCO milestones)
-        for (event in staticEvents) {
-            val dates = event.dates ?: continue
-            for (dateStr in dates) {
-                if (!dateStr.startsWith("$year-")) continue
-                val date = LocalDate.parse(dateStr)
-                events.add(
-                    CalendarEvent(
-                        id = event.id,
-                        date = date,
-                        titleKm = event.names.km,
-                        titleEn = event.names.en,
-                        kind = EventKind.OBSERVANCE,
-                        basis = DateBasis.RECORDED,
-                        anniversaryBase = event.anniversaryBase,
-                        sourceIds = event.sourceIds,
-                        eventId = event.id,
-                    )
-                )
-            }
-        }
-
-        // 2. Recurring events evaluated across anchor window [year - 2 .. year + 2] + overrides landing in year
-        val anchorStart = maxOf(KhmerCalendar.engine.minYear, year - 2)
-        val anchorEnd = minOf(KhmerCalendar.engine.maxYear, year + 2)
-        val arrivalForYear by lazy { resolveNewYearArrival(year, arrivalsByYear) }
-
-        for (event in recurrenceEvents) {
-            val rule = event.rule ?: continue
-            val eventOverrides = overridesByEvent[event.id].orEmpty()
-            val anchors = sortedSetOf<Int>()
-            for (a in anchorStart..anchorEnd) {
-                if (a in rule.fromYear..rule.throughYear) anchors.add(a)
-            }
-            for ((anchorYear, ov) in eventOverrides) {
-                if (anchorYear in rule.fromYear..rule.throughYear && ov.dates.any { it.startsWith("$year-") }) {
-                    anchors.add(anchorYear)
-                }
-            }
-            if (anchors.isEmpty()) continue
-
-            val origDate = if (event.kind == "historical" && event.originalDate != null) LocalDate.parse(event.originalDate) else null
-            val dateEntries = linkedMapOf<LocalDate, Pair<DateBasis, List<String>>>()
-            for (anchor in anchors) {
-                val override = eventOverrides[anchor]
-                val replacement = override?.let { o ->
-                    EventDateOverride(
-                        o.eventId,
-                        anchor,
-                        o.dates.map { iso ->
-                            val parts = iso.split('-').map { it.toInt() }
-                            GregorianDate(parts[0], parts[1], parts[2])
-                        }.toTypedArray(),
-                        o.sourceId,
-                        o.reason,
-                    )
-                }
-                val occurrences = KhmerCalendar.engine.evaluateRule(anchor, rule, replacement)
-                for (occ in occurrences) {
-                    if (occ.date.year != year) continue
-                    val date = LocalDate.of(occ.date.year, occ.date.month, occ.date.day)
-                    if (origDate != null && date < origDate) continue
-                    val isCorrected = occ.basis == "source_override"
-                    if (isCorrected || !dateEntries.containsKey(date)) {
-                        val occSources = if (isCorrected && !occ.sourceId.isNullOrEmpty()) listOf(occ.sourceId!!) else event.sourceIds
-                        dateEntries[date] = (if (isCorrected) DateBasis.CORRECTED else DateBasis.CALCULATED) to occSources
-                    }
-                }
-            }
-            if (dateEntries.isEmpty()) continue
-
-            val names = formatEventNamesForYear(event, year)
-            for ((date, pair) in dateEntries) {
-                val (basis, baseSources) = pair
-                val sourceIds = if (event.id == "khmer_new_year_1") {
-                    (baseSources + arrivalForYear.sourceIds).distinct()
+        // 1. Catalog events (recorded dates, recurrences, and source-backed overrides)
+        for (event in catalog.events) {
+            for ((date, detail) in eventDates(event, year)) {
+                val (basis, baseSources) = detail
+                val display = occurrencePresentation(event.id, event.names, event.anniversaryBase, year, date, arrivalsByYear)
+                val sourceIds = if (display.arrivalSourceIds.isNotEmpty()) {
+                    (baseSources + display.arrivalSourceIds).distinct()
                 } else {
                     baseSources
                 }
@@ -214,8 +168,8 @@ internal class CatalogRepository(private val catalog: CalendarCatalog) {
                     CalendarEvent(
                         id = event.id,
                         date = date,
-                        titleKm = names.km,
-                        titleEn = names.en,
+                        titleKm = display.km,
+                        titleEn = display.en,
                         kind = EventKind.OBSERVANCE,
                         basis = basis,
                         anniversaryBase = event.anniversaryBase,
@@ -226,56 +180,66 @@ internal class CatalogRepository(private val catalog: CalendarCatalog) {
             }
         }
 
-        // 3. Official public holiday calendars (2016–2027)
+        // 2. Official public holiday calendars (2016–2027); only active leave overlays cultural occurrences.
         val holidayCalendar = holidayCalendars[year]
         if (holidayCalendar != null) {
-            val newYearStartDate by lazy { KhmerCalendar.engine.newYear(year).start.toLocalDate() }
             for (h in holidayCalendar.holidays) {
-                if (h.status != "active") continue
+                if (h.status != "active" && h.status != "cancelled") continue
                 val (url, citationEn, citationKm) = getSourceInfo(h.sourceIds)
-                val candidateIds = setOfNotNull(h.id, h.eventId)
-                val isNewYearDay1 = h.eventId == "khmer_new_year_1" || h.id == "khmer_new_year_1"
+                val displayNote = (h.noteId?.let { catalog.holidayNotes[it] } as? CatalogHolidayNote.Public)?.note
+                val targetEventId = h.eventId ?: h.id
+                val linked = eventsMap[targetEventId]
 
                 for (dateStr in h.dates) {
                     val date = LocalDate.parse(dateStr)
-                    val includeArrival = isNewYearDay1 && date == newYearStartDate
-                    val holidayNames = formatHolidayNames(h, year, includeArrival)
-                    val existingIndex = events.indexOfFirst { it.date == date && it.id in candidateIds }
+                    if (h.status == "cancelled") {
+                        val obsIdx = if (h.eventId != null) {
+                            events.indexOfFirst { it.kind == EventKind.OBSERVANCE && it.eventId == h.eventId && it.date == date }
+                        } else -1
+                        if (obsIdx >= 0) {
+                            events[obsIdx] = events[obsIdx].copy(
+                                cancelledLeave = CancelledLeave(citationEn, citationKm, displayNote)
+                            )
+                        }
+                        continue
+                    }
+                    val display = occurrencePresentation(targetEventId, h.names, linked?.anniversaryBase, year, date, arrivalsByYear)
+                    val existingIndex = events.indexOfFirst { it.date == date && it.id == h.id }
+                        .takeIf { it >= 0 }
+                        ?: h.eventId?.let { linkedId -> events.indexOfFirst { it.date == date && it.eventId == linkedId } }
+                        ?: -1
                     if (existingIndex >= 0) {
                         val existing = events[existingIndex]
                         events[existingIndex] = existing.copy(
                             kind = EventKind.HOLIDAY,
                             basis = DateBasis.OFFICIAL,
-                            titleKm = holidayNames.km.ifBlank { existing.titleKm },
-                            titleEn = holidayNames.en.ifBlank { existing.titleEn },
-                            anniversaryBase = existing.anniversaryBase ?: eventsMap[h.eventId ?: h.id]?.anniversaryBase,
-                            sourceIds = (existing.sourceIds + h.sourceIds).distinct(),
+                            displayNote = displayNote,
+                            titleKm = display.km.ifBlank { existing.titleKm },
+                            titleEn = display.en.ifBlank { existing.titleEn },
+                            anniversaryBase = existing.anniversaryBase ?: linked?.anniversaryBase,
+                            sourceIds = (existing.sourceIds + h.sourceIds + display.arrivalSourceIds).distinct(),
                             officialSourceUrl = url ?: existing.officialSourceUrl,
                             citation = citationEn ?: existing.citation,
                             citationEn = citationEn ?: existing.citationEn,
                             citationKm = citationKm ?: existing.citationKm,
-                            eventId = h.eventId ?: existing.eventId ?: existing.id,
+                            eventId = existing.eventId ?: h.eventId,
                         )
                     } else {
-                        val holidaySources = if (includeArrival) {
-                            (h.sourceIds + resolveNewYearArrival(year, arrivalsByYear).sourceIds).distinct()
-                        } else {
-                            h.sourceIds
-                        }
                         events.add(
                             CalendarEvent(
                                 id = h.id,
                                 date = date,
-                                titleKm = holidayNames.km,
-                                titleEn = holidayNames.en,
+                                titleKm = display.km,
+                                titleEn = display.en,
                                 kind = EventKind.HOLIDAY,
-                                anniversaryBase = eventsMap[h.eventId ?: h.id]?.anniversaryBase,
+                                anniversaryBase = linked?.anniversaryBase,
                                 basis = DateBasis.OFFICIAL,
                                 officialSourceUrl = url,
                                 citation = citationEn,
                                 citationEn = citationEn,
                                 citationKm = citationKm,
-                                sourceIds = holidaySources,
+                                displayNote = displayNote,
+                                sourceIds = (h.sourceIds + display.arrivalSourceIds).distinct(),
                                 eventId = h.eventId,
                             )
                         )
@@ -284,7 +248,7 @@ internal class CatalogRepository(private val catalog: CalendarCatalog) {
             }
         }
 
-        // 4. Buddhist Holy Days (Thngai Sil)
+        // 3. Buddhist Holy Days (Thngai Sil)
         val holyDays = generateSequence(LocalDate.of(year, 1, 1)) { it.plusDays(1) }
             .takeWhile { it.year == year }
             .filter { KhmerCalendar.fromGregorian(it).isHolyDay }
@@ -317,6 +281,9 @@ object EventRepository {
     @Synchronized internal fun clearCache() {
         cache.clear()
     }
+
+    internal fun evaluateCatalog(catalog: CalendarCatalog, year: Int): List<CalendarEvent> =
+        CatalogRepository(catalog).buildYear(year)
 
     fun forMonth(month: YearMonth): List<CalendarEvent> =
         forYear(month.year).filter { it.date.month == month.month }

@@ -1114,6 +1114,22 @@
       }
     },
     {
+      "id": "events.leave_cancelled",
+      "section": "interface",
+      "context": "Official holiday cancellation notice in event details",
+      "en": "The day off for this observance was cancelled.",
+      "km": "ការឈប់សម្រាកការងារសម្រាប់ពិធីនេះត្រូវបានលុបចោល។",
+      "original": {
+        "en": "The day off for this observance was cancelled.",
+        "km": "ការឈប់សម្រាកការងារសម្រាប់ពិធីនេះត្រូវបានលុបចោល។"
+      },
+      "reviewed": true,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
       "id": "ui.listed_in_cambodia_s_official_year_holiday_calendar.044398",
       "section": "interface",
       "context": "CalendarApp.kt",

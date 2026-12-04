@@ -33,6 +33,30 @@ data class KnowledgeEntry(
     val summaryEn: String,
 )
 
+data class LocalizedText(
+    val km: String,
+    val en: String,
+) {
+    fun text(khmer: Boolean): String = if (khmer) km else en
+}
+
+data class PublicHolidayNote(
+    val km: String,
+    val en: String,
+    val question: LocalizedText? = null,
+)
+
+sealed interface CatalogHolidayNote {
+    data class Editorial(val text: String) : CatalogHolidayNote
+    data class Public(val note: PublicHolidayNote) : CatalogHolidayNote
+}
+
+data class OccurrencePresentation(
+    val en: String,
+    val km: String,
+    val arrivalSourceIds: List<String>,
+)
+
 data class CatalogEvent(
     val id: String,
     val kind: String,
@@ -53,6 +77,7 @@ data class CatalogHoliday(
     val sourceIds: List<String>,
     val eventId: String? = null,
     val note: String? = null,
+    val noteId: String? = null,
 )
 
 data class CatalogHolidayCalendar(
@@ -111,11 +136,13 @@ data class CalendarCatalog(
     val sources: List<CatalogSource>,
     val events: List<CatalogEvent>,
     val holidayCalendars: List<CatalogHolidayCalendar>,
+    val holidayNotes: Map<String, CatalogHolidayNote> = emptyMap(),
     val overrides: List<CatalogOverride>,
     val newYearArrivals: List<CatalogNewYearArrival> = emptyList(),
 )
 
 data class NewYearArrivalDisplay(
+    val localDate: LocalDate?,
     val hour24: Int,
     val minute: Int,
     val second: Int?,
@@ -171,7 +198,9 @@ fun resolveNewYearArrival(
     arrivalsByYear: Map<Int, CatalogNewYearArrival> = RecurringEvents.newYearArrivalsByYear,
 ): NewYearArrivalDisplay {
     val record = arrivalsByYear[year]
-    if (record != null && record.status == "evidenced" && record.role == "traditional_arrival" && record.localTime != null) {
+    if (record != null && record.status == "evidenced" && record.role == "traditional_arrival" &&
+        record.localDate != null && record.localTime != null
+    ) {
         val parsed = parseArrivalClock(record.localTime)
         if (parsed != null) {
             val minuteOfDay = record.minuteOfDay ?: parsed.minuteOfDay
@@ -179,6 +208,7 @@ fun resolveNewYearArrival(
             val minute = minuteOfDay % 60
             val second = record.second ?: parsed.second
             return NewYearArrivalDisplay(
+                localDate = LocalDate.parse(record.localDate),
                 hour24 = hour24,
                 minute = minute,
                 second = second,
@@ -189,10 +219,12 @@ fun resolveNewYearArrival(
             )
         }
     }
-    val arrival = KhmerCalendar.engine.newYear(year).arrivalEstimate
+    val celebration = KhmerCalendar.engine.newYear(year)
+    val arrival = celebration.arrivalEstimate
     val hour24 = arrival.hour
     val minute = arrival.minute
     return NewYearArrivalDisplay(
+        localDate = celebration.start.toLocalDate(),
         hour24 = hour24,
         minute = minute,
         second = null,
@@ -215,25 +247,32 @@ internal fun ordinalSuffix(n: Int): String {
     }
 }
 
-fun eventNames(event: CatalogEvent, year: Int): CatalogNames {
-    val base = event.anniversaryBase
-    var names = if (base != null) {
-        val anniversary = year - base
-        CatalogNames(
-            en = event.names.en.replace("{anniversary}", "$anniversary${ordinalSuffix(anniversary)}"),
-            km = event.names.km.replace("{anniversary}", khmerNumber(anniversary)),
-        )
-    } else {
-        event.names
+internal fun occurrencePresentation(
+    eventId: String,
+    names: CatalogNames,
+    anniversaryBase: Int?,
+    year: Int,
+    date: LocalDate,
+    arrivalsByYear: Map<Int, CatalogNewYearArrival> = RecurringEvents.newYearArrivalsByYear,
+): OccurrencePresentation {
+    var en = names.en
+    var km = names.km
+    if (anniversaryBase != null) {
+        val anniversary = year - anniversaryBase
+        en = en.replace("{anniversary}", "$anniversary${ordinalSuffix(anniversary)}")
+        km = km.replace("{anniversary}", khmerNumber(anniversary))
     }
-    if (event.id == "khmer_new_year_1") {
-        val arrival = resolveNewYearArrival(year)
-        names = CatalogNames(
-            en = "${names.en} ${arrival.titleEn}",
-            km = "${names.km} ${arrival.titleKm}",
-        )
+    if (eventId == "khmer_new_year_1") {
+        val arrival = resolveNewYearArrival(year, arrivalsByYear)
+        if (date == arrival.localDate) {
+            return OccurrencePresentation(
+                en = if (en.isNotEmpty()) "$en ${arrival.titleEn}" else arrival.titleEn,
+                km = if (km.isNotEmpty()) "$km ${arrival.titleKm}" else arrival.titleKm,
+                arrivalSourceIds = arrival.sourceIds,
+            )
+        }
     }
-    return names
+    return OccurrencePresentation(en = en, km = km, arrivalSourceIds = emptyList())
 }
 
 /** Evaluates canonical Schema v4 recurrence rules dynamically for 1800–2200. */
@@ -245,7 +284,14 @@ internal object RecurringEvents {
     }
     val recurrenceEvents: List<CatalogEvent> by lazy { catalog.events.filter { it.rule != null } }
     val rules: List<RecurrenceRule> by lazy { recurrenceEvents.mapNotNull { it.rule } }
-    val knowledgeById: Map<String, KnowledgeEntry> by lazy { parseKnowledge() }
+    private val rawKnowledgeText: String by lazy {
+        val stream = checkNotNull(RecurringEvents::class.java.getResourceAsStream("/event-knowledge.json")) {
+            "event-knowledge.json is missing from the bundled resources"
+        }
+        stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+    val knowledgeById: Map<String, KnowledgeEntry> by lazy { parseKnowledgeText(rawKnowledgeText) }
+    val holidaySummaries: Map<String, LocalizedText> by lazy { parseHolidaySummariesText(rawKnowledgeText, catalog) }
 
     private fun optNonBlank(obj: JSONObject, key: String): String? =
         if (obj.has(key) && !obj.isNull(key)) obj.getString(key).takeIf { it.isNotBlank() } else null
@@ -289,6 +335,7 @@ internal object RecurringEvents {
         obj: JSONObject,
         parentSourceIds: List<String>,
         eventsById: Map<String, CatalogEvent>,
+        holidayNotes: Map<String, CatalogHolidayNote>,
     ): CatalogHoliday {
         val id = obj.getString("id")
         val eventId = optNonBlank(obj, "eventId")
@@ -300,6 +347,13 @@ internal object RecurringEvents {
         } else {
             parentSourceIds
         }
+        val noteId = if (obj.has("noteId") && !obj.isNull("noteId")) {
+            val rawNoteId = obj.getString("noteId")
+            require(rawNoteId in holidayNotes) { "Holiday $id references unknown noteId: $rawNoteId" }
+            rawNoteId
+        } else {
+            null
+        }
         return CatalogHoliday(
             id = id,
             names = names,
@@ -308,16 +362,50 @@ internal object RecurringEvents {
             sourceIds = sourceIds,
             eventId = eventId,
             note = optNonBlank(obj, "note"),
+            noteId = noteId,
         )
+    }
+
+    private fun parseBilingualPair(obj: JSONObject, context: String): LocalizedText {
+        val km = optNonBlank(obj, "km")
+        val en = optNonBlank(obj, "en")
+        require(km != null && en != null) { "$context requires non-blank km and en text." }
+        return LocalizedText(km = km, en = en)
+    }
+
+    private fun parseHolidayNotes(root: JSONObject): Map<String, CatalogHolidayNote> {
+        if (!root.has("holidayNotes") || root.isNull("holidayNotes")) return emptyMap()
+        val notesObj = root.optJSONObject("holidayNotes")
+            ?: throw IllegalArgumentException("Invalid catalog holidayNotes.")
+        return buildMap {
+            for (noteId in notesObj.keys()) {
+                val raw = notesObj.get(noteId)
+                when (raw) {
+                    is String -> put(noteId, CatalogHolidayNote.Editorial(raw))
+                    is JSONObject -> {
+                        val body = parseBilingualPair(raw, "holidayNotes.$noteId")
+                        val question = if (raw.has("question") && !raw.isNull("question")) {
+                            val qObj = raw.optJSONObject("question")
+                                ?: throw IllegalArgumentException("Invalid bilingual holiday note $noteId.")
+                            parseBilingualPair(qObj, "holidayNotes.$noteId.question")
+                        } else {
+                            null
+                        }
+                        put(noteId, CatalogHolidayNote.Public(PublicHolidayNote(body.km, body.en, question)))
+                    }
+                    else -> throw IllegalArgumentException("Invalid bilingual holiday note $noteId.")
+                }
+            }
+        }
     }
 
     internal fun parseKnowledgeText(text: String): Map<String, KnowledgeEntry> {
         val root = JSONObject(text)
         val formatVersion = root.getInt("formatVersion")
         require(formatVersion == 2) { "Unsupported event-knowledge formatVersion: $formatVersion (expected 2)" }
-        val entries = root.getJSONArray("entries")
-        return (0 until entries.length()).map { index ->
-            val obj = entries.getJSONObject(index)
+        val entriesArr = root.getJSONArray("entries")
+        return (0 until entriesArr.length()).map { index ->
+            val obj = entriesArr.getJSONObject(index)
             KnowledgeEntry(
                 id = obj.getString("id"),
                 category = obj.getString("category"),
@@ -327,11 +415,71 @@ internal object RecurringEvents {
         }.associateBy { it.id }
     }
 
-    private fun parseKnowledge(): Map<String, KnowledgeEntry> {
-        val stream = checkNotNull(RecurringEvents::class.java.getResourceAsStream("/event-knowledge.json")) {
-            "event-knowledge.json is missing from the bundled resources"
+    internal fun parseHolidaySummariesText(
+        text: String,
+        catalog: CalendarCatalog = this.catalog,
+    ): Map<String, LocalizedText> {
+        val root = JSONObject(text)
+        if (!root.has("holidayEntries") || root.isNull("holidayEntries")) return emptyMap()
+        val entriesArr = root.optJSONArray("holidayEntries")
+            ?: throw IllegalArgumentException("Knowledge holidayEntries must be an array.")
+        val summaries = linkedMapOf<String, LocalizedText>()
+        for (index in 0 until entriesArr.length()) {
+            val article = entriesArr.optJSONObject(index)
+                ?: throw IllegalArgumentException("A holiday summary needs a calendar year, holiday IDs and Khmer and English text.")
+            val yearNum = article.opt("year") as? Number
+            require(yearNum != null && yearNum.toDouble() == yearNum.toInt().toDouble()) {
+                "A holiday summary needs a calendar year, holiday IDs and Khmer and English text."
+            }
+            val year = yearNum.toInt()
+            val idsArr = article.optJSONArray("holidayIds")
+            require(idsArr != null && idsArr.length() > 0) {
+                "A holiday summary needs a calendar year, holiday IDs and Khmer and English text."
+            }
+            val holidayIds = (0 until idsArr.length()).map { idx ->
+                (idsArr.opt(idx) as? String)?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalArgumentException("A holiday summary needs a calendar year, holiday IDs and Khmer and English text.")
+            }.toSet()
+            val summaryKm = optNonBlank(article, "summary_km")
+            val summaryEn = optNonBlank(article, "summary_en")
+            require(summaryKm != null && summaryEn != null) {
+                "A holiday summary needs a calendar year, holiday IDs and Khmer and English text."
+            }
+            val summary = LocalizedText(km = summaryKm, en = summaryEn)
+            val calendar = catalog.holidayCalendars.find { it.year == year } ?: continue
+            val yearPrefix = "${calendar.year}-"
+            for (holiday in calendar.holidays) {
+                if (holiday.status != "active" || holiday.eventId != null || holiday.id !in holidayIds) continue
+                for (date in holiday.dates) {
+                    if (!date.startsWith(yearPrefix)) continue
+                    val key = "$date/${holiday.id}"
+                    require(key !in summaries) { "Duplicate holiday summary for $key." }
+                    summaries[key] = summary
+                }
+            }
         }
-        return stream.bufferedReader(Charsets.UTF_8).use { parseKnowledgeText(it.readText()) }
+        return summaries
+    }
+
+    internal fun knowledgeForOccurrence(
+        event: CalendarEvent,
+        knowledgeById: Map<String, KnowledgeEntry> = this.knowledgeById,
+    ): KnowledgeEntry? =
+        if (event.kind == EventKind.OBSERVANCE || (event.kind == EventKind.HOLIDAY && event.eventId != null)) {
+            knowledgeById[event.eventId ?: event.id]
+        } else {
+            null
+        }
+
+    internal fun summaryForOccurrence(
+        event: CalendarEvent,
+        knowledgeById: Map<String, KnowledgeEntry> = this.knowledgeById,
+        holidaySummaries: Map<String, LocalizedText> = this.holidaySummaries,
+    ): LocalizedText? {
+        if (event.kind == EventKind.HOLIDAY && event.eventId == null) {
+            return holidaySummaries["${event.date}/${event.id}"]
+        }
+        return knowledgeForOccurrence(event, knowledgeById)?.let { LocalizedText(it.summaryKm, it.summaryEn) }
     }
 
     internal fun parseCatalogText(text: String): CalendarCatalog {
@@ -374,6 +522,7 @@ internal object RecurringEvents {
             )
         }
         val eventsById = events.associateBy { it.id }
+        val holidayNotes = parseHolidayNotes(root)
 
         val holidayCalendarsArr = root.optJSONArray("holidayCalendars") ?: JSONArray()
         val holidayCalendars = (0 until holidayCalendarsArr.length()).map { i ->
@@ -381,7 +530,7 @@ internal object RecurringEvents {
             val parentSourceIds = parseStringList(obj.optJSONArray("sourceIds"))
             val holidaysArr = obj.getJSONArray("holidays")
             val holidays = (0 until holidaysArr.length()).map { h ->
-                parseHoliday(holidaysArr.getJSONObject(h), parentSourceIds, eventsById)
+                parseHoliday(holidaysArr.getJSONObject(h), parentSourceIds, eventsById, holidayNotes)
             }
             CatalogHolidayCalendar(
                 year = obj.getInt("year"),
@@ -407,11 +556,12 @@ internal object RecurringEvents {
         val newYearArrivals = (0 until arrivalsArr.length()).map { i ->
             val obj = arrivalsArr.getJSONObject(i)
             val status = obj.getString("status")
+            val role = optNonBlank(obj, "role")
             val interpretedZone = optNonBlank(obj, "interpretedZone")
             val interpretedOffset = optNonBlank(obj, "interpretedOffset")
                 ?: if (interpretedZone == "Asia/Phnom_Penh") "+07:00" else null
-            if (status == "evidenced") {
-                val localTime = obj.getString("localTime")
+            val localTime = optNonBlank(obj, "localTime")
+            if (status == "evidenced" && localTime != null) {
                 val parsedClock = parseArrivalClock(localTime)
                     ?: error("Invalid localTime on newYearArrivals[${obj.getInt("year")}]: $localTime")
                 val minuteOfDay = if (obj.has("minuteOfDay") && !obj.isNull("minuteOfDay")) obj.getInt("minuteOfDay") else parsedClock.minuteOfDay
@@ -419,7 +569,7 @@ internal object RecurringEvents {
                 val precision = optNonBlank(obj, "precision") ?: parsedClock.precision
                 CatalogNewYearArrival(
                     year = obj.getInt("year"),
-                    localDate = obj.getString("localDate"),
+                    localDate = optNonBlank(obj, "localDate") ?: error("Missing localDate on newYearArrivals[${obj.getInt("year")}]"),
                     localTime = localTime,
                     minuteOfDay = minuteOfDay,
                     second = second,
@@ -431,18 +581,23 @@ internal object RecurringEvents {
                     interpretedOffset = interpretedOffset,
                     zoneStated = obj.optBoolean("zoneStated", false),
                     zoneBasis = optNonBlank(obj, "zoneBasis"),
-                    role = optNonBlank(obj, "role"),
+                    role = role,
                     retrieved = optNonBlank(obj, "retrieved"),
                 )
             } else {
+                if (status == "evidenced" && role == "traditional_arrival") {
+                    error("Missing localTime on evidenced traditional_arrival newYearArrivals[${obj.getInt("year")}]")
+                }
                 CatalogNewYearArrival(
                     year = obj.getInt("year"),
+                    localDate = optNonBlank(obj, "localDate"),
                     status = status,
                     sourceIds = parseStringList(obj.optJSONArray("sourceIds")),
                     interpretedZone = interpretedZone,
                     interpretedOffset = interpretedOffset,
                     zoneStated = obj.optBoolean("zoneStated", false),
                     zoneBasis = optNonBlank(obj, "zoneBasis"),
+                    role = role,
                     retrieved = optNonBlank(obj, "retrieved"),
                     disputeReason = optNonBlank(obj, "disputeReason"),
                 )
@@ -455,6 +610,7 @@ internal object RecurringEvents {
             sources = sources,
             events = events,
             holidayCalendars = holidayCalendars,
+            holidayNotes = holidayNotes,
             overrides = overrides,
             newYearArrivals = newYearArrivals,
         )
@@ -498,18 +654,18 @@ internal object RecurringEvents {
 
     internal fun fromDates(year: Int, dates: Map<CatalogEvent, List<LocalDate>>): List<CalendarEvent> =
         dates.flatMap { (event, eventDates) ->
-            val names = eventNames(event, year)
-            val sourceIds = if (event.id == "khmer_new_year_1") {
-                (event.sourceIds + resolveNewYearArrival(year).sourceIds).distinct()
-            } else {
-                event.sourceIds
-            }
             eventDates.map { date ->
+                val presentation = occurrencePresentation(event.id, event.names, event.anniversaryBase, year, date)
+                val sourceIds = if (presentation.arrivalSourceIds.isNotEmpty()) {
+                    (event.sourceIds + presentation.arrivalSourceIds).distinct()
+                } else {
+                    event.sourceIds
+                }
                 CalendarEvent(
                     id = event.id,
                     date = date,
-                    titleKm = names.km,
-                    titleEn = names.en,
+                    titleKm = presentation.km,
+                    titleEn = presentation.en,
                     kind = EventKind.OBSERVANCE,
                     basis = DateBasis.CALCULATED,
                     sourceIds = sourceIds,

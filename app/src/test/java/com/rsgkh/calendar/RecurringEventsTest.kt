@@ -20,8 +20,15 @@ class RecurringEventsTest {
                 fields[0] to LocalDate.parse(fields[1])
             }.toList().groupBy({ it.first }, { it.second })
         }
-        // Rules added after the 10 September 2026 website capture have no captured dates to compare against.
-        val baseRules = RecurringEvents.rules.filter { !it.id.startsWith("chinese_") && it.id != "international_peace_day_ga_opening" && it.id != "ben_14" && it.id != "post_pchum_ben_festival" && it.id != "traditional_khmer_wedding_unesco" }
+        // Rules added after the 10 September 2026 website capture or split cleanly by origin year have no matching 1:1 slug in the 2000–2030 capture.
+        val baseRules = RecurringEvents.rules.filter {
+            !it.id.startsWith("chinese_") &&
+                it.id != "international_peace_day_ga_opening" &&
+                it.id != "ben_14" &&
+                it.id != "post_pchum_ben_festival" &&
+                it.id != "traditional_khmer_wedding_unesco" &&
+                it.id != "world_population_day"
+        }
         assertEquals(reference.keys, baseRules.map { it.id }.toSet())
         assertEquals(9, RecurringEvents.rules.count { it.id.startsWith("chinese_") })
         val differences = mutableListOf<String>()
@@ -42,13 +49,31 @@ class RecurringEventsTest {
                 // Document pre-2020 3-day official holiday block for King Sihamoni's Birthday (reduced to 1 day on May 14 from 2020 onward)
                 expectedDifferences.add("$year king_sihamoni_birthday: source=[$year-05-13, $year-05-14, $year-05-15], calculated=[$year-05-14]")
             }
+            if (year <= 2025) {
+                // Catalog v0.6.1 splits July 11 into world_population_day (1990–2025) and national_population_day (2026+).
+                expectedDifferences.add("$year national_population_day: source=[$year-07-11], calculated=[]")
+            }
             // The captured archive printed one 3-day Pchum Ben block from 14 រោច; since v0.4.3 the catalog models
             // the traditional series — Ben 14 as its own day and the festival as the single 15 រោច climax —
             // which is the middle day of the captured block.
             val block = capturedPchum.filter { it.year == year }
             expectedDifferences.add("$year pchum_ben_festival: source=${block.toSet()}, calculated=[${block.sorted()[1]}]")
+            if (year == 2002) {
+                // Catalog v0.6.1 models the June 12, 2002 launch as a recorded milestone and starts the annual rule in 2003.
+                expectedDifferences.add("2002 world_day_against_child_labour: source=[2002-06-12], calculated=[]")
+            }
         }
         assertEquals(expectedDifferences, differences)
+
+        for (year in 2000..2025) {
+            assertEquals(listOf(LocalDate.of(year, 7, 11)), RecurringEvents.dates(year).mapKeys { it.key.id }["world_population_day"])
+        }
+        for (year in 2026..2030) {
+            assertEquals(listOf(LocalDate.of(year, 7, 11)), RecurringEvents.dates(year).mapKeys { it.key.id }["national_population_day"])
+        }
+        val childLabour2002 = EventRepository.forDate(LocalDate.of(2002, 6, 12))
+            .single { it.id == "static_happy_world_day_against_child_labour" }
+        assertEquals(DateBasis.RECORDED, childLabour2002.basis)
 
         val capturedNewYear = EventRepository.forYear(2012).filter { it.id.startsWith("khmer_new_year_") }
         assertEquals((13..15).map { LocalDate.of(2012, 4, it) }, capturedNewYear.map { it.date })
@@ -68,7 +93,14 @@ class RecurringEventsTest {
 
     @Test fun bundledKnowledgeCoversEveryCatalogEventWithCompleteEntries() {
         assertEquals(RecurringEvents.catalog.events.map { it.id }.toSet(), RecurringEvents.knowledgeById.keys)
+        assertEquals(142, RecurringEvents.knowledgeById.size)
+        assertEquals("global_observance", RecurringEvents.knowledgeById.getValue("world_population_day").category)
+        assertEquals("national_history", RecurringEvents.knowledgeById.getValue("national_population_day").category)
         assertTrue(RecurringEvents.knowledgeById.values.all { it.category.isNotBlank() && it.summaryKm.isNotBlank() && it.summaryEn.isNotBlank() })
+        assertEquals(
+            (17..21).map { "2020-08-$it/2020_khmer_new_year_compensatory_${it - 16}" }.toSet(),
+            RecurringEvents.holidaySummaries.keys,
+        )
     }
 
     @Test fun secondAsadhAndPchumBenDurationAreHandledExplicitly() {

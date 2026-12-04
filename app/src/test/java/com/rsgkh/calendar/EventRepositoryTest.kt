@@ -3,8 +3,11 @@ package com.rsgkh.calendar
 
 import com.rsgkh.calendar.data.*
 import com.rsgkh.calendar.domain.KhmerCalendar
+import com.rsgkh.calendar.i18n.CalendarWords
+import com.rsgkh.calendar.i18n.L
 import com.rsgkh.calendar.ui.buildOnlineSearchQuery
 import org.json.JSONObject
+import java.security.MessageDigest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,23 +97,27 @@ class EventRepositoryTest {
     }
 
     @Test fun officialHolidayCalendarsStandardizeOffDaysWithSubDecreeCitationsAcrossTwelveYears() {
-        assertEquals("0.6.0", RecurringEvents.catalog.dataVersion)
+        assertEquals("0.6.1", RecurringEvents.catalog.dataVersion)
         assertEquals(4, RecurringEvents.catalog.schemaVersion)
-        // 12 official holiday calendars (2016–2027) totaling 283 off-days
+        // 12 official holiday calendars (2016–2027) totaling 286 active off-day records across 281 distinct dates
+        val annualCounts = listOf(28, 27, 28, 28, 23, 21, 21, 21, 23, 22, 22, 22)
         var totalOfficialDays = 0
+        val activeDates = linkedSetOf<LocalDate>()
         for (year in 2016..2027) {
             val holidays = EventRepository.forYear(year).filter { it.kind == EventKind.HOLIDAY }
-            assertTrue(holidays.isNotEmpty())
+            assertEquals("Active holiday count in $year", annualCounts[year - 2016], holidays.size)
             assertTrue(holidays.all { it.basis == DateBasis.OFFICIAL })
             assertTrue(holidays.all { it.citation?.startsWith("📜 Anukret No. ") == true })
-            if (year <= 2024) {
-                assertTrue(holidays.all { it.citation?.contains("signed by Prime Minister Hun Sen") == true })
-            } else {
-                assertTrue(holidays.all { it.citation?.contains("signed by Prime Minister Hun Manet") == true })
+            for (h in holidays) {
+                activeDates.add(h.date)
+                val expectedManet = year >= 2025 || (year == 2024 && h.date == LocalDate.of(2024, 12, 29))
+                val expectedSigner = if (expectedManet) "signed by Prime Minister Hun Manet" else "signed by Prime Minister Hun Sen"
+                assertTrue("${h.date} citation expected $expectedSigner", h.citation?.contains(expectedSigner) == true)
             }
             totalOfficialDays += holidays.size
         }
-        assertEquals(283, totalOfficialDays)
+        assertEquals(286, totalOfficialDays)
+        assertEquals(281, activeDates.size)
 
         // 2016 Sub-decree No. 137
         val official2016 = EventRepository.forYear(2016).filter { it.kind == EventKind.HOLIDAY }
@@ -122,15 +129,26 @@ class EventRepositoryTest {
         assertEquals(27, official2017.size)
         assertTrue(official2017.all { it.citation?.contains("Anukret No. 223") == true })
 
-        // 2018 Sub-decree No. 202
+        // 2018 Sub-decree No. 202 + No. 19 amendment (May 20 Remembrance Day)
         val official2018 = EventRepository.forYear(2018).filter { it.kind == EventKind.HOLIDAY }
-        assertEquals(27, official2018.size)
-        assertTrue(official2018.all { it.citation?.contains("Anukret No. 202") == true })
+        assertEquals(28, official2018.size)
+        assertTrue(official2018.filter { it.date != LocalDate.of(2018, 5, 20) }.all { it.citation?.contains("Anukret No. 202") == true })
+        val remembrance2018 = official2018.single { it.date == LocalDate.of(2018, 5, 20) }
+        assertTrue(remembrance2018.citationEn?.contains("Anukret No. 19") == true)
+        assertTrue(remembrance2018.citationKm?.contains("អនុក្រឹត្យលេខ ១៩") == true)
 
         // 2019 Sub-decree No. 126
         val official2019 = EventRepository.forYear(2019).filter { it.kind == EventKind.HOLIDAY }
         assertEquals(28, official2019.size)
         assertTrue(official2019.all { it.citation?.contains("Anukret No. 126") == true })
+
+        // 2024 Sub-decree No. 230 (signed 07 August 2023) + No. 01 amendment (Dec 29 Peace Day)
+        val official2024 = EventRepository.forYear(2024).filter { it.kind == EventKind.HOLIDAY }
+        assertEquals(23, official2024.size)
+        assertTrue(official2024.filter { it.date != LocalDate.of(2024, 12, 29) }.all { it.citation?.contains("Anukret No. 230 ANKr.BK, 07 August 2023") == true })
+        val peace2024 = official2024.single { it.date == LocalDate.of(2024, 12, 29) }
+        assertTrue(peace2024.citationEn?.contains("Anukret No. 01") == true)
+        assertTrue(peace2024.citationKm?.contains("អនុក្រឹត្យលេខ ០១") == true)
 
         // 2025 MEF official calendar
         val official2025 = EventRepository.forYear(2025).filter { it.kind == EventKind.HOLIDAY }
@@ -180,7 +198,7 @@ class EventRepositoryTest {
 
     @Test fun newYearArrivalCatalogAndUnifiedTitleDisplay() {
         assertEquals(4, RecurringEvents.catalog.schemaVersion)
-        assertEquals("0.6.0", RecurringEvents.catalog.dataVersion)
+        assertEquals("0.6.1", RecurringEvents.catalog.dataVersion)
         val arrivals = RecurringEvents.catalog.newYearArrivals
         assertEquals(19, arrivals.size)
         val expectedYears = listOf(1997, 2009) + (2010..2026).toList()
@@ -228,18 +246,33 @@ class EventRepositoryTest {
     }
 
     @Test fun bundledJsonResourcesEnforceSchemaV4AndKnowledgeV2AndCleanSearchQueries() {
-        val rawCatalog = RecurringEvents::class.java.getResourceAsStream("/khmer-calendar-data.json")!!
-            .bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val catalogRoot = JSONObject(rawCatalog)
-        assertEquals(4, catalogRoot.getInt("schemaVersion"))
-        assertEquals("0.6.0", catalogRoot.getString("dataVersion"))
-        assertFalse(catalogRoot.has("eventCalendars"))
-        assertTrue(catalogRoot.has("holidayNotes"))
+        fun sha256(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-        val rawKnowledge = RecurringEvents::class.java.getResourceAsStream("/event-knowledge.json")!!
-            .bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val knowledgeRoot = JSONObject(rawKnowledge)
+        val rawCatalogBytes = RecurringEvents::class.java.getResourceAsStream("/khmer-calendar-data.json")!!.readBytes()
+        assertEquals(135353, rawCatalogBytes.size)
+        assertEquals("60fb4e956dc5d574daae4271205b355de523607e12a27b22224c726efee550ee", sha256(rawCatalogBytes))
+        val catalogRoot = JSONObject(rawCatalogBytes.toString(Charsets.UTF_8))
+        assertEquals(4, catalogRoot.getInt("schemaVersion"))
+        assertEquals("0.6.1", catalogRoot.getString("dataVersion"))
+        assertEquals(142, RecurringEvents.catalog.events.size)
+        assertEquals(115, RecurringEvents.rules.size)
+        assertEquals(72, RecurringEvents.catalog.sources.size)
+        assertEquals(15, RecurringEvents.catalog.sources.count { !it.referenceKm.isNullOrBlank() })
+        assertFalse(catalogRoot.has("eventCalendars"))
+        assertTrue(RecurringEvents.catalog.holidayNotes["pchum"] is CatalogHolidayNote.Editorial)
+        val leaveNote = (RecurringEvents.catalog.holidayNotes["khmer_new_year_leave_2020"] as CatalogHolidayNote.Public).note
+        assertEquals(
+            "Why did Cambodia postpone Khmer New Year leave for April 13–16, 2020, and grant compensatory leave on August 17–21?",
+            leaveNote.question?.en,
+        )
+
+        val rawKnowledgeBytes = RecurringEvents::class.java.getResourceAsStream("/event-knowledge.json")!!.readBytes()
+        assertEquals(117044, rawKnowledgeBytes.size)
+        assertEquals("afbc4963bd80c112217e46006c89d41fa260114e495aab376345712ffe60aa2e", sha256(rawKnowledgeBytes))
+        val knowledgeRoot = JSONObject(rawKnowledgeBytes.toString(Charsets.UTF_8))
         assertEquals(2, knowledgeRoot.getInt("formatVersion"))
+        assertEquals("0.6.1", knowledgeRoot.getJSONObject("provenance").getString("catalogDataVersion"))
         val firstKnowledge = knowledgeRoot.getJSONArray("entries").getJSONObject(0)
         assertFalse(firstKnowledge.has("name_km"))
         assertFalse(firstKnowledge.has("name_en"))
@@ -313,5 +346,191 @@ class EventRepositoryTest {
         assertEquals("constitution_day", shiftedHoliday.eventId)
         assertEquals("Sub-Decree 99", shiftedHoliday.citationKm)
         assertNotNull(RecurringEvents.knowledgeById[shiftedHoliday.eventId])
+    }
+
+    @Test fun postponed2020LeaveKeepsAprilObservancesAndGivesAugustIndependentHolidaysAndArticleKnowledge() {
+        val events = EventRepository.forYear(2020)
+        val cal2020 = RecurringEvents.catalog.holidayCalendars.single { it.year == 2020 }
+        val cancelled = cal2020.holidays.filter { it.status == "cancelled" }
+        val aprilDates = listOf("2020-04-13", "2020-04-14", "2020-04-15", "2020-04-16").map(LocalDate::parse)
+        assertEquals(aprilDates, cancelled.flatMap { it.dates }.map(LocalDate::parse).sorted())
+        val decree = "subdecree-101-ankr-bk-2020"
+        assertTrue(cancelled.all { decree in it.sourceIds && "subdecree-112-ankr-bk-2020" in it.sourceIds })
+        assertTrue(events.none { it.date in aprilDates && it.kind == EventKind.HOLIDAY })
+
+        val april = events.filter { it.eventId?.startsWith("khmer_new_year_") == true }
+        assertEquals(aprilDates, april.map { it.date })
+        assertEquals(listOf("khmer_new_year_1", "khmer_new_year_2", "khmer_new_year_2", "khmer_new_year_3"), april.map { it.id })
+        assertTrue(april.all { it.kind == EventKind.OBSERVANCE && it.citation == null && decree !in it.sourceIds })
+        assertEquals("Khmer New Year – Moha Sankranta 8:48 PM (Official time)", april[0].titleEn)
+        assertTrue(april[0].titleKm.contains("៨:៤៨") && april[0].titleKm.contains("ម៉ោងផ្លូវការ"))
+        assertTrue("arrival-tvk-2020" in april[0].sourceIds)
+        assertTrue(april.drop(1).all { e -> e.sourceIds.none { it.startsWith("arrival-") } })
+
+        val decreeSource = RecurringEvents.catalog.sources.single { it.id == decree }
+        val august = (17..21).map { day ->
+            val rows = events.filter { it.date == LocalDate.of(2020, 8, day) && it.kind == EventKind.HOLIDAY }
+            assertEquals(1, rows.size)
+            val holiday = rows.single()
+            assertEquals("2020_khmer_new_year_compensatory_${day - 16}", holiday.id)
+            assertNull(holiday.eventId)
+            assertEquals("Khmer New Year Compensatory Holiday", holiday.titleEn)
+            assertEquals("ថ្ងៃ\u200bឈប់\u200bសម្រាក\u200bសង សម្រាប់\u200bពិធី\u200bបុណ្យ\u200bចូល\u200bឆ្នាំ\u200bថ្មី ប្រពៃណី\u200bជាតិ", holiday.titleKm)
+            assertEquals(listOf(decree), holiday.sourceIds)
+            assertEquals(decreeSource.reference, holiday.citationEn)
+            assertEquals(decreeSource.referenceKm, holiday.citationKm)
+            holiday
+        }
+
+        val note = (RecurringEvents.catalog.holidayNotes.getValue("khmer_new_year_leave_2020") as CatalogHolidayNote.Public).note
+        val noteQuestion = requireNotNull(note.question)
+        val augustSummary = RecurringEvents.holidaySummaries.getValue("2020-08-17/2020_khmer_new_year_compensatory_1")
+        for (event in april) {
+            assertEquals(note, event.cancelledLeave?.displayNote)
+            assertEquals(LocalizedText(RecurringEvents.knowledgeById.getValue(event.id).summaryKm, RecurringEvents.knowledgeById.getValue(event.id).summaryEn), RecurringEvents.summaryForOccurrence(event))
+            val baseNames = RecurringEvents.catalog.events.single { it.id == event.id }.names
+            assertEquals("${baseNames.en} Cambodia tradition and history", buildOnlineSearchQuery(event, false))
+            assertEquals("${baseNames.km} ប្រវត្តិ និងទំនៀមទម្លាប់", buildOnlineSearchQuery(event, true))
+        }
+        for ((index, event) in august.withIndex()) {
+            assertEquals(note, event.displayNote)
+            assertNull(event.cancelledLeave)
+            assertEquals(augustSummary, RecurringEvents.summaryForOccurrence(event))
+            val day = 17 + index
+            assertEquals("Monday, August $day, 2020".let {
+                "${CalendarWords.weekday(event.date.dayOfWeek.value, false)}, August $day, 2020 — ${noteQuestion.en}"
+            }, buildOnlineSearchQuery(event, false))
+            assertEquals("${CalendarWords.date(event.date, true)} ២០២០ — ${noteQuestion.km}", buildOnlineSearchQuery(event, true))
+        }
+
+        val ordinary2021 = EventRepository.forYear(2021).single { it.id == "khmer_new_year_1" }
+        val holy2020 = events.single { it.kind == EventKind.HOLY_DAY && it.date == LocalDate.of(2020, 4, 15) }
+        val pchum2020 = events.single { it.id == "pchum_ben_festival" && it.kind == EventKind.HOLIDAY }
+        assertNull(pchum2020.displayNote) // Editorial holidayNotes.pchum string never leaks as displayNote.
+        val wrongYearAug = august[0].copy(date = LocalDate.of(2021, 8, 17))
+        assertNull(RecurringEvents.summaryForOccurrence(wrongYearAug))
+        val customAug = august[0].copy(kind = EventKind.CUSTOM, basis = DateBasis.USER)
+        val customApr = april[0].copy(kind = EventKind.CUSTOM, basis = DateBasis.USER)
+        for (other in listOf(ordinary2021, holy2020, pchum2020, wrongYearAug.copy(displayNote = null), customAug, customApr)) {
+            assertFalse(RecurringEvents.summaryForOccurrence(other) == augustSummary)
+            assertFalse((buildOnlineSearchQuery(other, false) ?: "").contains(noteQuestion.en))
+            assertFalse((buildOnlineSearchQuery(other, true) ?: "").contains(noteQuestion.km))
+        }
+        val regularFestival = RecurringEvents.knowledgeById.getValue(ordinary2021.id)
+        assertEquals(LocalizedText(regularFestival.summaryKm, regularFestival.summaryEn), RecurringEvents.summaryForOccurrence(ordinary2021))
+
+        // Public note / validation guards: unknown noteId, malformed holidayNotes, malformed holidayEntries, un-authored cancellation citation.
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseCatalogText(
+                """{"schemaVersion":4,"dataVersion":"0.6.1","sources":[],"events":[],"holidayCalendars":[{"year":2026,"coverage":"partial","sourceIds":[],"holidays":[{"id":"h1","names":{"en":"X","km":"ក"},"dates":["2026-01-01"],"noteId":"missing"}]}],"overrides":[]}"""
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RecurringEvents.parseHolidaySummariesText("""{"formatVersion":2,"entries":[],"holidayEntries":[{"year":2020,"holidayIds":[],"summary_km":"ក","summary_en":"A"}]}""")
+        }
+    }
+
+    @Test fun populationDaySwitchesIn2026AndChildLabourStartsWith2002RecordedMilestone() {
+        fun popEvents(year: Int) = EventRepository.forYear(year).filter { it.id.endsWith("_population_day") }
+        assertTrue(popEvents(1989).isEmpty())
+        for (year in listOf(1990, 2025, 2026, 2027)) {
+            val event = popEvents(year).single()
+            assertEquals(if (year <= 2025) "world_population_day" else "national_population_day", event.id)
+            assertEquals(if (year <= 2025) "World Population Day" else "National Population Day and World Population Day", event.titleEn)
+            assertEquals(if (year <= 2025) "ទិវា\u200bប្រជាជន\u200bពិភព\u200bលោក" else "ទិវា\u200bជាតិ\u200bប្រជាជន និង\u200bទិវា\u200bប្រជាជន\u200bពិភព\u200bលោក", event.titleKm)
+            assertEquals(LocalDate.of(year, 7, 11), event.date)
+            assertTrue("un-world-population-day" in event.sourceIds)
+            assertEquals(year >= 2026, "cambodia-national-population-day-2026" in event.sourceIds)
+            assertEquals(year >= 2026, "akp-national-population-day-2026" in event.sourceIds)
+        }
+
+        fun childLabour(year: Int) = EventRepository.forYear(year).filter { it.id.endsWith("world_day_against_child_labour") }
+        assertTrue(childLabour(2001).isEmpty())
+        for (year in listOf(2002, 2003, 2026)) {
+            val event = childLabour(year).single()
+            assertEquals(if (year == 2002) "static_happy_world_day_against_child_labour" else "world_day_against_child_labour", event.id)
+            assertEquals(if (year == 2002) DateBasis.RECORDED else DateBasis.CALCULATED, event.basis)
+            assertEquals(LocalDate.of(year, 6, 12), event.date)
+            assertEquals("World Day Against Child Labour", event.titleEn)
+            assertEquals("ទិវា\u200bពិភព\u200bលោក\u200bប្រឆាំង\u200bពលកម្ម\u200bកុមារ", event.titleKm)
+            assertTrue("ilo-world-day-against-child-labour-2002" in event.sourceIds)
+        }
+    }
+
+    @Test fun sangkranClockAndSourcesFollowRecordedDateAcrossOverridesAndRelocatedLeave() {
+        val raw = RecurringEvents.catalog
+        val dayOne = raw.events.single { it.id == "khmer_new_year_1" }
+        val arrival = raw.newYearArrivals.single { it.year == 2026 }
+        val recorded = "2026-04-14"
+        val earlier = "2026-04-13"
+        val moved = "2026-08-17"
+        val correction = "research-event-origins-2026-09-18"
+        val decree = "subdecree-167-ankr-bk-2026"
+
+        fun occurrences(dates: List<String>, holidayDates: List<String>, record: CatalogNewYearArrival = arrival): List<CalendarEvent> {
+            val fixture = raw.copy(
+                events = listOf(dayOne),
+                newYearArrivals = listOf(record),
+                overrides = listOf(CatalogOverride(dayOne.id, 2026, dates, correction, "Test date correction")),
+                holidayCalendars = listOf(
+                    CatalogHolidayCalendar(
+                        year = 2026,
+                        coverage = "partial",
+                        sourceIds = listOf(decree),
+                        holidays = listOf(CatalogHoliday("2026_khmer_new_year_1", dayOne.names, holidayDates, "active", listOf(decree), dayOne.id)),
+                    )
+                ),
+            )
+            return EventRepository.evaluateCatalog(fixture, 2026).filter { it.eventId == dayOne.id }
+        }
+
+        val rows = occurrences(listOf(earlier, recorded), listOf(recorded, moved))
+        assertEquals(
+            listOf(
+                Triple(LocalDate.parse(earlier), dayOne.id, DateBasis.CORRECTED),
+                Triple(LocalDate.parse(recorded), dayOne.id, DateBasis.OFFICIAL),
+                Triple(LocalDate.parse(moved), "2026_khmer_new_year_1", DateBasis.OFFICIAL),
+            ),
+            rows.map { Triple(it.date, it.id, it.basis) },
+        )
+        assertEquals(dayOne.names.en, rows[0].titleEn)
+        assertEquals((dayOne.sourceIds + correction).sorted(), rows[0].sourceIds.sorted())
+        assertEquals("${dayOne.names.en} 10:48 AM (Official time)", rows[1].titleEn)
+        assertEquals((dayOne.sourceIds + correction + arrival.sourceIds + decree).sorted(), rows[1].sourceIds.sorted())
+        assertEquals(dayOne.names.en, rows[2].titleEn)
+        assertEquals(listOf(decree), rows[2].sourceIds)
+
+        val ceremony = arrival.copy(role = "ceremony", localDate = moved, localTime = "09:01")
+        val estimated = occurrences(listOf(earlier, recorded), listOf(moved), ceremony)
+        assertEquals(listOf(LocalDate.parse(recorded)), estimated.filter { it.titleEn.contains("(Estimated time)") }.map { it.date })
+        assertTrue(estimated.none { it.titleEn.contains("(Official time)") || it.sourceIds.any { id -> id in arrival.sourceIds } })
+
+        // Cross-year override wins a Sangkran date collision and retains cultural + override + arrival sources
+        val crossYearOverride = CatalogOverride(dayOne.id, 2027, listOf(recorded), correction, "Cross-year collision test")
+        for ((ev, ovs, expectedBasis) in listOf(
+            Triple(dayOne, listOf(crossYearOverride), DateBasis.CORRECTED),
+            Triple(dayOne.copy(dates = listOf(recorded)), emptyList(), DateBasis.RECORDED),
+            Triple(dayOne.copy(dates = listOf(recorded)), listOf(crossYearOverride), DateBasis.CORRECTED),
+        )) {
+            val fixture = raw.copy(events = listOf(ev), overrides = ovs, holidayCalendars = emptyList(), newYearArrivals = listOf(arrival))
+            val result = EventRepository.evaluateCatalog(fixture, 2026).single { it.eventId == dayOne.id }
+            assertEquals(expectedBasis, result.basis)
+            assertEquals(EventKind.OBSERVANCE, result.kind)
+            val expectedSources = (ev.sourceIds + arrival.sourceIds + if (expectedBasis == DateBasis.CORRECTED) listOf(correction) else emptyList()).sorted()
+            assertEquals(expectedSources, result.sourceIds.sorted())
+            assertTrue(result.titleEn.endsWith("10:48 AM (Official time)"))
+        }
+    }
+
+    @Test fun full401YearCatalogAndHolyDayCountsMatchManagerPreview() {
+        var catalogCount = 0
+        var holyCount = 0
+        for (year in 1800..2200) {
+            val all = EventRepository.forYear(year)
+            holyCount += all.count { it.kind == EventKind.HOLY_DAY }
+            catalogCount += all.count { it.kind != EventKind.HOLY_DAY }
+        }
+        assertEquals(30605, catalogCount)
+        assertEquals(19839, holyCount)
     }
 }

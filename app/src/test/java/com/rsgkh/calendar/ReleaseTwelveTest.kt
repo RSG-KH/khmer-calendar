@@ -193,6 +193,8 @@ class ReleaseTwelveTest {
         assertEquals("គណនាដោយ Khmer Calendar Engine កំណែ 0.6.0 ។", com.rsgkh.calendar.i18n.L.text("astrology.engine_calculations", true, "version" to "0.6.0"))
         assertEquals("Observance (Calculated)", com.rsgkh.calendar.i18n.L.text("rules.calculated_label", false))
         assertEquals("ពិធី និងទិវា (តាមការគណនា)", com.rsgkh.calendar.i18n.L.text("rules.calculated_label", true))
+        assertEquals("The day off for this observance was cancelled.", com.rsgkh.calendar.i18n.L.text("events.leave_cancelled", false))
+        assertEquals("ការឈប់សម្រាកការងារសម្រាប់ពិធីនេះត្រូវបានលុបចោល។", com.rsgkh.calendar.i18n.L.text("events.leave_cancelled", true))
         assertEquals("បង្ហាញពណ៌ក្រហមដូចថ្ងៃឈប់សម្រាក", com.rsgkh.calendar.i18n.L.text("ui.show_sundays_in_red_like_holidays.245681", true))
         assertEquals("Show Sundays in red like holidays", com.rsgkh.calendar.i18n.L.text("ui.show_sundays_in_red_like_holidays.245681", false))
     }

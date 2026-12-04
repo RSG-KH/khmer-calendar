@@ -201,6 +201,60 @@ class CalendarRenderTest : CalendarUiScenarios() {
         assertTrue("English summary should lead when the app is English", en.fetchSemanticsNode().positionInRoot.y < km.fetchSemanticsNode().positionInRoot.y)
     }
 
+    @Test fun learnMorePopupExplains2020PostponedLeaveOnAprilObservance() {
+        val note = (RecurringEvents.catalog.holidayNotes.getValue("khmer_new_year_leave_2020") as CatalogHolidayNote.Public).note
+        val cultural = RecurringEvents.knowledgeById.getValue("khmer_new_year_1")
+        val augustSummary = RecurringEvents.holidaySummaries.getValue("2020-08-17/2020_khmer_new_year_compensatory_1")
+
+        // April 13, 2020 observance shows the shared bilingual leave note once in event details,
+        // keeps its cultural Learn More summary, and uses the cultural Ask AI query.
+        start(AppSettings(khmer = false, theme = ThemeMode.LIGHT), now = Instant.parse("2020-04-13T06:00:00Z"))
+        compose.onNodeWithText("Events").performClick()
+        compose.onNodeWithText("Search events").performTextInput("Moha Sankranta")
+        compose.onNodeWithText("Khmer New Year – Moha Sankranta 8:48 PM (Official time)").performClick()
+        compose.onNodeWithText(note.en).assertIsDisplayed()
+        compose.onNodeWithText(note.km).assertDoesNotExist()
+        compose.onNodeWithText(L.text("events.leave_cancelled", false)).assertDoesNotExist()
+        compose.onNodeWithText("Anukret No. 101", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Learn more").performClick()
+        compose.onNodeWithText(note.en).assertDoesNotExist()
+        compose.onNodeWithText(augustSummary.en).assertDoesNotExist()
+        val aprCulturalEn = compose.onNodeWithText(cultural.summaryEn).performScrollTo().assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        val aprCulturalKm = compose.onNodeWithText(cultural.summaryKm).performScrollTo().assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        assertTrue(aprCulturalEn < aprCulturalKm)
+        compose.onNodeWithText("Ask AI").performClick()
+        val aprIntent = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals("Khmer New Year – Moha Sankranta Cambodia tradition and history", aprIntent.data!!.getQueryParameter("q"))
+        assertEquals("en", aprIntent.data!!.getQueryParameter("hl"))
+    }
+
+    @Test fun learnMorePopupExplains2020CompensatoryHolidayInAugust() {
+        val note = (RecurringEvents.catalog.holidayNotes.getValue("khmer_new_year_leave_2020") as CatalogHolidayNote.Public).note
+        val cultural = RecurringEvents.knowledgeById.getValue("khmer_new_year_1")
+        val augustSummary = RecurringEvents.holidaySummaries.getValue("2020-08-17/2020_khmer_new_year_compensatory_1")
+
+        // August 17, 2020 compensatory holiday shows the shared leave note once in Khmer event details,
+        // displays the offline August holiday article in Learn More, and prefixes the Ask AI question with the date.
+        start(AppSettings(khmer = true, theme = ThemeMode.LIGHT), now = Instant.parse("2020-08-17T06:00:00Z"))
+        compose.onNodeWithText("ព្រឹត្តិការណ៍").performClick()
+        compose.onNodeWithTag("event-search").performTextInput("សង")
+        compose.onAllNodesWithText("ថ្ងៃ\u200bឈប់\u200bសម្រាក\u200bសង សម្រាប់\u200bពិធី\u200bបុណ្យ\u200bចូល\u200bឆ្នាំ\u200bថ្មី ប្រពៃណី\u200bជាតិ").onFirst().performClick()
+        compose.onNodeWithText(note.km).assertIsDisplayed()
+        compose.onNodeWithText(note.en).assertDoesNotExist()
+        compose.onNodeWithText("អនុក្រឹត្យលេខ ១០១", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(L.text("ui.learn_more", true)).performClick()
+        compose.onNodeWithText(note.km).assertDoesNotExist()
+        val augKm = compose.onNodeWithText(augustSummary.km).performScrollTo().assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        val augEn = compose.onNodeWithText(augustSummary.en).performScrollTo().assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        assertTrue(augKm < augEn)
+        compose.onNodeWithText(cultural.summaryKm).assertDoesNotExist()
+        compose.onNodeWithText(cultural.summaryEn).assertDoesNotExist()
+        compose.onNodeWithText(L.text("ui.ask_ai", true)).performClick()
+        val augIntent = Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals("ថ្ងៃចន្ទ ទី១៧ ខែសីហា ២០២០ — ${note.question!!.km}", augIntent.data!!.getQueryParameter("q"))
+        assertEquals("km", augIntent.data!!.getQueryParameter("hl"))
+    }
+
     @Test fun floatingSearchButtonAppearsAfterScrollingPastSearchAndRefocusesIt() {
         start()
         compose.onNodeWithText("Events").performClick()

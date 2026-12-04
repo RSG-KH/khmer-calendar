@@ -167,6 +167,11 @@ private fun number(n: Int, k: Boolean) = if (k) khmerNumber(n) else n.toString()
 private fun searchText(text: String) = text.filterNot { it.isWhitespace() || it == '\u200B' }.lowercase(Locale.ROOT)
 private fun monthName(month: YearMonth, k: Boolean, short: Boolean = k) = CalendarWords.month(month.monthValue, k, short = short)
 private fun dateLabel(date: LocalDate, k: Boolean) = CalendarWords.date(date, k)
+private fun fullEventDateLabel(date: LocalDate, k: Boolean): String = if (k) {
+    "${dateLabel(date, true)} ${number(date.year, true)}"
+} else {
+    "${CalendarWords.weekday(date.dayOfWeek.value, false)}, ${L.text("calendar.gregorian_label", false, "month" to CalendarWords.month(date.monthValue, false), "day" to date.dayOfMonth, "year" to date.year)}"
+}
 private fun kindLabel(kind: EventKind, k: Boolean) = when (kind) {
     EventKind.HOLIDAY -> L.text("ui.public_holiday.5bd66a", k)
     EventKind.OBSERVANCE -> L.text("ui.observance.5b9a87", k)
@@ -2304,9 +2309,7 @@ internal fun EventDialogTitle(
                     ) {
                         SelectionContainer {
                             Column(verticalArrangement = Arrangement.spacedBy(if (event.kind == EventKind.CUSTOM) 14.dp else 4.dp)) {
-                                val eventDateLabel = if (k) "${dateLabel(event.date, true)} ${number(event.date.year, true)}"
-                                    else "${CalendarWords.weekday(event.date.dayOfWeek.value, false)}, ${info.gregorianLabel}"
-                                Text(eventDateLabel, fontWeight = FontWeight.Medium)
+                                Text(fullEventDateLabel(event.date, k), fontWeight = FontWeight.Medium)
                                 Text(
                                     "${info.lunarSummary(k)}\n${L.text("ui.buddhist_era.ea617c", k)} ${number(lunar.buddhistYear, k)}",
                                     lineHeight = 22.readableSp,
@@ -2398,11 +2401,17 @@ internal fun EventDialogTitle(
                                     lineHeight = if (isEngine) 16.readableSp else 23.readableSp,
                                     color = if (isEngine) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
                                 )
-                                if (event.kind == EventKind.HOLIDAY) {
-                                    val citation = if (k) (event.citationKm ?: event.citation ?: event.citationEn) else (event.citationEn ?: event.citation ?: event.citationKm)
-                                    if (!citation.isNullOrBlank()) {
-                                        Text(citation, fontSize = 12.readableSp, lineHeight = 18.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                                val cancelledLeave = if (event.kind == EventKind.OBSERVANCE) event.cancelledLeave else null
+                                val notice = if (event.kind == EventKind.HOLIDAY) event.displayNote else cancelledLeave?.displayNote
+                                val citationSourceKm = if (event.kind == EventKind.HOLIDAY) (event.citationKm ?: event.citation ?: event.citationEn) else cancelledLeave?.citationKm
+                                val citationSourceEn = if (event.kind == EventKind.HOLIDAY) (event.citationEn ?: event.citation ?: event.citationKm) else cancelledLeave?.citationEn
+                                val citation = notice?.let { if (k) it.km else it.en }
+                                    ?: if (k) (citationSourceKm ?: citationSourceEn) else (citationSourceEn ?: citationSourceKm)
+                                if (cancelledLeave != null && notice == null) {
+                                    Text(L.text("events.leave_cancelled", k), fontSize = 14.readableSp, lineHeight = 23.readableSp)
+                                }
+                                if (!citation.isNullOrBlank()) {
+                                    Text(citation, fontSize = 12.readableSp, lineHeight = 18.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -2784,8 +2793,9 @@ internal fun EventDialogTitle(
 
 @Composable
 private fun LearnMoreDialog(event: CalendarEvent, k: Boolean, onDismiss: () -> Unit) {
-    val knowledgeId = event.eventId ?: event.id
-    val entry = remember(knowledgeId) { RecurringEvents.knowledgeById[knowledgeId] }
+    val summary = remember(event.id, event.eventId, event.date, event.kind) {
+        RecurringEvents.summaryForOccurrence(event)
+    }
     val context = LocalContext.current
     CalendarBasicAlertDialog(
         onDismissRequest = onDismiss,
@@ -2824,11 +2834,11 @@ private fun LearnMoreDialog(event: CalendarEvent, k: Boolean, onDismiss: () -> U
                     SelectionContainer {
                         Column {
                             Text(event.title(k), fontSize = 16.readableSp, lineHeight = 22.readableSp, fontWeight = FontWeight.Medium)
-                            if (entry != null) {
+                            if (summary != null) {
                                 Spacer(Modifier.height(8.dp))
-                                Text(if (k) entry.summaryKm else entry.summaryEn, fontSize = 14.readableSp, lineHeight = 23.readableSp)
+                                Text(summary.text(k), fontSize = 14.readableSp, lineHeight = 23.readableSp)
                                 Spacer(Modifier.height(12.dp))
-                                Text(if (k) entry.summaryEn else entry.summaryKm, fontSize = 14.readableSp, lineHeight = 23.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(summary.text(!k), fontSize = 14.readableSp, lineHeight = 23.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -2875,10 +2885,17 @@ internal fun buildOnlineSearchQuery(
     catalog: CalendarCatalog = RecurringEvents.catalog,
     knowledgeById: Map<String, KnowledgeEntry> = RecurringEvents.knowledgeById,
 ): String? {
+    // Independent holiday public notes supply their own contextual question anchored by the full date.
+    if (event.kind == EventKind.HOLIDAY && event.eventId == null && event.displayNote?.question != null) {
+        return "${fullEventDateLabel(event.date, k)} — ${event.displayNote.question.text(k)}"
+    }
     // Semantic, category-aware query: no raw dates, anniversary ordinals, or arrival clocks.
-    val knowledgeKey = event.eventId ?: event.id
-    val category = knowledgeById[knowledgeKey]?.category
-    val baseNames = catalog.events.find { it.id == knowledgeKey }?.names
+    val category = RecurringEvents.knowledgeForOccurrence(event, knowledgeById)?.category
+    val baseNames = if (event.kind == EventKind.OBSERVANCE || event.eventId != null) {
+        catalog.events.find { it.id == (event.eventId ?: event.id) }?.names
+    } else {
+        null
+    }
     val normalize: (String) -> String = { it.replace(Regex("\\s+"), " ").trim() }
     return if (k) {
         val rawTitle = baseNames?.km ?: event.titleKm
