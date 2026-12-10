@@ -35,6 +35,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,12 +46,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
@@ -429,16 +433,32 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                 if (editingId != null && !customEventsLoaded) {
                     Text(L.text(if (customEventsUnavailable) "personal_events.unavailable" else "personal_events.loading", k), Modifier.padding(20.dp))
-                } else if (creating || editingId != null) CustomEventEditor(customEvents.firstOrNull { it.id == editingId }, selected, k, settings.todayTimeZone,
-                    onCancel = { creating = false; editingId = null },
-                    onSave = { event ->
-                        onSaveCustom(event); creating = false; editingId = null; detail = null; dateDetailText = null
-                        eventYear = event.asCalendarEvent(displayZone).date.year.coerceIn(1800, 2200)
-                        if (page == 1) {
-                            customFocus++
+                } else if (creating || editingId != null) {
+                    val notificationsActive = settings.notificationsEnabled && notificationAccess.canPost
+                    val notificationPrompt = when {
+                        !notificationsActive -> EventNotificationPrompt(L.text("event.turn_on_notifications", k)) {
+                            if (!notificationAccess.canPost) onOpenNotificationSettings()
+                            else onSettings(settings.copy(notificationsEnabled = true))
                         }
-                    })
-                else when (page) {
+                        !notificationAccess.exact -> EventNotificationPrompt(L.text("event.allow_reminder", k)) {
+                            onAllowExact()
+                        }
+                        !settings.pushCustomEvents -> EventNotificationPrompt(L.text("event.turn_on_personal_notifications", k)) {
+                            onSettings(settings.copy(pushCustomEvents = true))
+                        }
+                        else -> null
+                    }
+                    CustomEventEditor(customEvents.firstOrNull { it.id == editingId }, selected, k, settings.todayTimeZone,
+                        notificationPrompt = notificationPrompt,
+                        onCancel = { creating = false; editingId = null },
+                        onSave = { event ->
+                            onSaveCustom(event); creating = false; editingId = null; detail = null; dateDetailText = null
+                            eventYear = event.asCalendarEvent(displayZone).date.year.coerceIn(1800, 2200)
+                            if (page == 1) {
+                                customFocus++
+                            }
+                        })
+                } else when (page) {
                     0 -> CalendarScreen(settings, today, month, selected, allCustom,
                         onSelect = { date ->
                             val dateStr = date.toString()
@@ -503,6 +523,68 @@ fun CalendarApp(settings: AppSettings, today: LocalDate,
                 onDeleteCustom(event.customSeriesId ?: event.id.removePrefix("custom:")); detail = null
             }) { detail = null }
         }
+        }
+    }
+}
+
+@Composable
+private fun CalendarHeaderBackground(
+    modifier: Modifier = Modifier,
+    fadeHorizontalEdges: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val headerBitmap = rememberCalendarBitmap(
+        if (dark) R.drawable.calendar_header_dark else R.drawable.calendar_header_light
+    )
+    val imageAlpha = if (dark) 0.18f else 0.26f
+    val tintColor = lerp(Color.White, LocalArtworkAccent.current, if (dark) 0.55f else 0.38f)
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val upwardShift = if (isLandscape) 0.dp else minOf(12.dp, statusBarTop * 0.3f)
+    BoxWithConstraints(modifier.fillMaxWidth().testTag("calendar-header-background").offset(y = -upwardShift)) {
+        val bannerHeight = (maxWidth / 4.0f).coerceIn(84.dp, 118.dp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(bannerHeight)
+        ) {
+            Image(
+                bitmap = headerBitmap,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, 0.22f),
+                colorFilter = ColorFilter.tint(tintColor, BlendMode.Modulate),
+                alpha = imageAlpha,
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to colors.background,
+                            0.10f to colors.background.copy(alpha = 0.50f),
+                            0.24f to Color.Transparent,
+                            0.66f to Color.Transparent,
+                            1.0f to colors.background,
+                        )
+                    )
+            )
+            if (fadeHorizontalEdges) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to colors.background,
+                                0.06f to Color.Transparent,
+                                0.94f to Color.Transparent,
+                                1.0f to colors.background,
+                            )
+                        )
+                )
+            }
         }
     }
 }
@@ -747,10 +829,14 @@ private fun CalendarScreen(
         if (isLandscape) {
             Row(Modifier.width(contentWidth).fillMaxHeight().padding(horizontal = if (isTablet) CalendarSideMargin else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(CalendarColumnGap)) {
-                Column(Modifier.width(calendarWidth).fillMaxHeight().verticalScroll(calendarPaneScroll).testTag("calendar-pane-scroll")) {
-                    CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
-                    CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, gridWidth, onSelect, onPrevious, onNext)
-                    if (isTablet) {
+                Box(Modifier.width(calendarWidth).fillMaxHeight().verticalScroll(calendarPaneScroll).testTag("calendar-pane-scroll")) {
+                    if (settings.headerBackground) {
+                        CalendarHeaderBackground(fadeHorizontalEdges = true)
+                    }
+                    Column(Modifier.fillMaxWidth()) {
+                        CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
+                        CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, gridWidth, onSelect, onPrevious, onNext)
+                        if (isTablet) {
                         val selectedEvents = remember(selected, listEvents) { listEvents.filter { it.date == selected } }
                         val selectedInfo = remember(selected) { KhmerDateDetails.fromGregorian(selected) }
                         Spacer(Modifier.height(4.dp))
@@ -814,6 +900,7 @@ private fun CalendarScreen(
                             EventDayGroup(selectedEvents, settings, selected == today, true, true, onEvent, onOpenDateDetails)
                         }
                     }
+                    }
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxHeight().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(top = 4.dp, end = if (isTablet) 0.dp else 12.dp, bottom = 6.dp)) {
                     if (listEvents.isNotEmpty()) {
@@ -834,21 +921,26 @@ private fun CalendarScreen(
                 }
             }
         } else {
-            Column(Modifier.width(contentWidth).fillMaxHeight()) {
-                CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(start = CalendarHorizontalInset, end = CalendarHorizontalInset, bottom = 24.dp)) {
-                    // A separate content type keeps the card's slot from being reused for event days.
-                    item(key = "month-card", contentType = "month-card") {
-                        CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, gridWidth, onSelect, onPrevious, onNext)
-                    }
-                    val days = listEvents.groupBy { it.date }.values.toList()
-                    val todayInDays = days.any { it.first().date == today }
-                    val isTodayMonth = YearMonth.from(today) == month
-                    itemsIndexed(days, key = { _, events -> events.first().date }, contentType = { _, _ -> "event-day" }) { index, events ->
-                        val nextDate = days.getOrNull(index + 1)?.first()?.date
-                        EventDayGroup(events, settings, events.first().date == today, index == 0, index == days.lastIndex, onEvent, onOpenDateDetails,
-                            highlightBottomDivider = shouldHighlightBottomDivider(events.first().date, nextDate, today, todayInDays, isTodayMonth),
-                            showDividerNode = shouldShowDividerNode(events.first().date, nextDate, today, todayInDays, isTodayMonth))
+            Box(Modifier.width(contentWidth).fillMaxHeight()) {
+                if (settings.headerBackground) {
+                    CalendarHeaderBackground(fadeHorizontalEdges = isTablet)
+                }
+                Column(Modifier.fillMaxSize()) {
+                    CalendarHeader(month, selected, today, k, onJump, onPrevious, onNext, returnToToday)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-scroll"), state = calendarListState, contentPadding = PaddingValues(start = CalendarHorizontalInset, end = CalendarHorizontalInset, bottom = 24.dp)) {
+                        // A separate content type keeps the card's slot from being reused for event days.
+                        item(key = "month-card", contentType = "month-card") {
+                            CalendarMonthCard(month, selected, today, gridEvents, settings, monthCardAssets, gridWidth, onSelect, onPrevious, onNext)
+                        }
+                        val days = listEvents.groupBy { it.date }.values.toList()
+                        val todayInDays = days.any { it.first().date == today }
+                        val isTodayMonth = YearMonth.from(today) == month
+                        itemsIndexed(days, key = { _, events -> events.first().date }, contentType = { _, _ -> "event-day" }) { index, events ->
+                            val nextDate = days.getOrNull(index + 1)?.first()?.date
+                            EventDayGroup(events, settings, events.first().date == today, index == 0, index == days.lastIndex, onEvent, onOpenDateDetails,
+                                highlightBottomDivider = shouldHighlightBottomDivider(events.first().date, nextDate, today, todayInDays, isTodayMonth),
+                                showDividerNode = shouldShowDividerNode(events.first().date, nextDate, today, todayInDays, isTodayMonth))
+                        }
                     }
                 }
             }
@@ -1418,6 +1510,10 @@ private fun SettingsScreen(settings: AppSettings, onChange: (AppSettings) -> Uni
                 SettingsDivider()
                 SettingSwitch(L.text("ui.background_accent", k), L.text("ui.background_accent_subtitle", k), settings.backgroundAccent) {
                     onChange(settings.copy(backgroundAccent = it))
+                }
+                SettingsDivider()
+                SettingSwitch(L.text("ui.header_background", k), L.text("ui.header_background_subtitle", k), settings.headerBackground) {
+                    onChange(settings.copy(headerBackground = it))
                 }
             }
         }

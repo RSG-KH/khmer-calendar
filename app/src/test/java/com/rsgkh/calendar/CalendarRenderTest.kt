@@ -27,6 +27,7 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import android.app.Application
 import android.content.Intent
@@ -273,7 +274,7 @@ class CalendarRenderTest : CalendarUiScenarios() {
             highlightWeekdayNames = true, showObservances = true, showHolyDaysInCalendar = true, showHolyDaysInEvents = false,
             highlightSunday = true, notificationsEnabled = false, pushCustomEvents = true, pushHolidays = true,
             pushObservances = true, pushHolyDays = false, pushMinutes = 300, repeatHours = 0, todayTimeZone = TodayTimeZone.LOCAL,
-            fontScale = FontScale.PERCENT_100, backgroundAccent = true, showWesternZodiac = true)
+            fontScale = FontScale.PERCENT_100, backgroundAccent = true, headerBackground = true, showWesternZodiac = true)
         assertEquals(defaults, AppSettings())
         assertEquals(defaults, AppPreferences(context).read())
         org.junit.Assert.assertFalse(defaults.useEmojiForWesternZodiac)
@@ -282,13 +283,13 @@ class CalendarRenderTest : CalendarUiScenarios() {
             highlightWeekdayNames = true, showObservances = false, showHolyDaysInCalendar = false, showHolyDaysInEvents = true,
             highlightSunday = false, pushCustomEvents = false, pushHolidays = false, pushObservances = false, pushHolyDays = false,
             repeatHours = 6, todayTimeZone = TodayTimeZone.CAMBODIA,
-            fontScale = FontScale.PERCENT_110, backgroundAccent = false, showWesternZodiac = false,
+            fontScale = FontScale.PERCENT_110, backgroundAccent = false, headerBackground = false, showWesternZodiac = false,
             useEmojiForWesternZodiac = true,
             useEmojiForGanzhiAnimals = true)
         AppPreferences(context).write(expected)
         assertEquals(expected, AppPreferences(context).read())
-        AppPreferences(context).write(expected.copy(showCopyButtons = false, showLongerWeekdayNames = false, highlightWeekdayNames = false, backgroundAccent = true, showWesternZodiac = true))
-        assertEquals(expected.copy(showCopyButtons = false, showLongerWeekdayNames = false, highlightWeekdayNames = false, backgroundAccent = true, showWesternZodiac = true), AppPreferences(context).read())
+        AppPreferences(context).write(expected.copy(showCopyButtons = false, showLongerWeekdayNames = false, highlightWeekdayNames = false, backgroundAccent = true, headerBackground = true, showWesternZodiac = true))
+        assertEquals(expected.copy(showCopyButtons = false, showLongerWeekdayNames = false, highlightWeekdayNames = false, backgroundAccent = true, headerBackground = true, showWesternZodiac = true), AppPreferences(context).read())
     }
 
     @Test fun observanceSettingHidesCalendarDetailsAndEventsFilterAndRestoresThem() {
@@ -1749,6 +1750,124 @@ class CalendarRenderTest : CalendarUiScenarios() {
             }
             compose.onNodeWithTag("event-year").assertTextEquals(year.toString())
         }
+    }
+
+    @Test fun calendarHeaderArtworkRendersInLightAndDarkModes() {
+        val state = mutableStateOf(AppSettings(khmer = true, theme = ThemeMode.LIGHT, accent = Accent.AMBER))
+        val today = LocalDate.of(2026, 12, 10)
+        compose.setContent { CalendarApp(state.value, today) { state.value = it } }
+        for (dark in listOf(false, true)) {
+            for (khmer in listOf(true, false)) {
+                compose.runOnIdle {
+                    state.value = state.value.copy(
+                        khmer = khmer,
+                        theme = if (dark) ThemeMode.DARK else ThemeMode.LIGHT,
+                    )
+                }
+                val labels = if (khmer) listOf("២០២៦", "ព.ស. ២៥៧០", "ធ្នូ", "ថ្ងៃនេះ") else listOf("2026", "BE 2570", "December", "Today")
+                for (label in labels) {
+                    val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                    compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("calendar-header")))
+                        .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    val layout = layouts.single()
+                    assertEquals(1, layout.lineCount)
+                    assertFalse("Ellipsized header label: $label", layout.isLineEllipsized(0))
+                }
+                screenshot("calendar-header-${if (khmer) "km" else "en"}-${if (dark) "dark" else "light"}")
+            }
+        }
+    }
+
+    @Test fun headerBackgroundSettingTogglesArtworkFromSettings() {
+        start(AppSettings(khmer = false, theme = ThemeMode.LIGHT))
+        compose.onNodeWithTag("calendar-header-background").assertExists()
+
+        compose.onNodeWithText("Settings").performClick()
+        val label = L.text("ui.header_background", false)
+        compose.onNodeWithTag("settings-scroll").performScrollToNode(hasContentDescription(label))
+        compose.onNodeWithContentDescription(label).assertIsOn().performClick().assertIsOff()
+
+        compose.onNodeWithText("Calendar").performClick()
+        compose.onNodeWithTag("calendar-header-background").assertDoesNotExist()
+
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithTag("settings-scroll").performScrollToNode(hasContentDescription(label))
+        compose.onNodeWithContentDescription(label).assertIsOff().performClick().assertIsOn()
+
+        compose.onNodeWithText("Calendar").performClick()
+        compose.onNodeWithTag("calendar-header-background").assertExists()
+    }
+
+    @Test fun customEventEditorShowsNotificationActionWhenDisabledOrMissingAccess() {
+        val state = mutableStateOf(
+            AppSettings(
+                khmer = true,
+                theme = ThemeMode.DARK,
+                accent = Accent.AMBER,
+                notificationsEnabled = false,
+                pushCustomEvents = false,
+            )
+        )
+        val access = mutableStateOf(NotificationAccess(canPost = false, exact = false))
+        var openedSystemSettings = 0
+        var openedExactSettings = 0
+        compose.setContent {
+            CalendarApp(
+                settings = state.value,
+                today = LocalDate.of(2026, 12, 10),
+                notificationAccess = access.value,
+                onOpenNotificationSettings = {
+                    openedSystemSettings++
+                    access.value = access.value.copy(canPost = true)
+                    state.value = state.value.copy(notificationsEnabled = true)
+                },
+                onAllowExact = {
+                    openedExactSettings++
+                    access.value = access.value.copy(exact = true)
+                },
+            ) { state.value = it }
+        }
+
+        compose.onNodeWithText("ព្រឹត្តិការណ៍").performClick()
+        compose.onNodeWithTag("add-event").performClick()
+        compose.onNodeWithTag("custom-title").performTextInput("កិច្ចប្រជុំ")
+
+        // 1. Both app toggle and OS notification access are off -> prompts to turn on notifications.
+        val action = compose.onNodeWithTag("custom-notification-action")
+        action.performScrollTo().assertIsDisplayed().assertTextEquals(L.text("event.turn_on_notifications", true))
+        screenshot("custom-editor-turn-on-notifications-km-dark")
+        action.performClick()
+        assertEquals(1, openedSystemSettings)
+        assertTrue(state.value.notificationsEnabled)
+
+        // 2. Notifications enabled, exact alarm permission missing -> prompts to allow reminder.
+        action.performScrollTo().assertIsDisplayed().assertTextEquals(L.text("event.allow_reminder", true))
+        val actionBounds = action.getUnclippedBoundsInRoot()
+        val saveBounds = compose.onNodeWithText(L.text("ui.save.1b0623", true)).getUnclippedBoundsInRoot()
+        assertTrue("Expected compact reminder button on the same row as Save", actionBounds.top < saveBounds.bottom && saveBounds.top < actionBounds.bottom)
+        screenshot("custom-editor-allow-precise-km-dark")
+        action.performClick()
+        assertEquals(1, openedExactSettings)
+
+        // 3. Exact alarm granted, personal alerts toggled off -> prompts to enable personal alerts.
+        action.performScrollTo().assertIsDisplayed().assertTextEquals(L.text("event.turn_on_personal_notifications", true))
+        action.performClick()
+        assertTrue(state.value.pushCustomEvents)
+
+        // 4. All notification requirements met -> action disappears and typed draft stays intact.
+        action.assertDoesNotExist()
+        compose.onNodeWithTag("custom-title").assertTextContains("កិច្ចប្រជុំ")
+
+        // 5. Disabling notifications in-place with OS permission already granted re-enables immediately without OS settings.
+        compose.runOnIdle {
+            state.value = state.value.copy(khmer = false, notificationsEnabled = false)
+        }
+        action.performScrollTo().assertIsDisplayed().assertTextEquals(L.text("event.turn_on_notifications", false))
+        screenshot("custom-editor-turn-on-notifications-en-dark")
+        action.performClick()
+        assertEquals(1, openedSystemSettings)
+        assertTrue(state.value.notificationsEnabled)
+        action.assertDoesNotExist()
     }
 }
 

@@ -34,6 +34,7 @@ class SettingsReminderTest {
                 enabled.copy(theme = ThemeMode.DARK),
                 enabled.copy(accent = Accent.LIME),
                 enabled.copy(backgroundAccent = false),
+                enabled.copy(headerBackground = false),
                 enabled.copy(khmer = false),
                 enabled.copy(fontScale = FontScale.PERCENT_120),
                 enabled.copy(mondayFirst = true),

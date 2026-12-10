@@ -6,6 +6,7 @@ import com.rsgkh.calendar.i18n.CalendarWords
 import com.rsgkh.calendar.i18n.L
 
 import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,13 +14,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rsgkh.calendar.data.CustomEvent
@@ -31,7 +35,13 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.UUID
 
+internal data class EventNotificationPrompt(
+    val label: String,
+    val onClick: () -> Unit,
+)
+
 @Composable internal fun CustomEventEditor(existing: CustomEvent?, initialDate: LocalDate, k: Boolean, timeZone: TodayTimeZone,
+    notificationPrompt: EventNotificationPrompt? = null,
     onCancel: () -> Unit, onSave: (CustomEvent) -> Unit) {
     val id = rememberSaveable(existing?.id) { existing?.id ?: UUID.randomUUID().toString() }
     val zone = existing?.takeIf { it.repeat != null }?.zone ?: timeZone.zone()
@@ -78,7 +88,21 @@ import java.util.UUID
         EventRepeatEditor(repeat, date, k, { repeat = it }, { endPicker = true })
         if (existing?.repeat != null) Text(L.text("repeat.edit_hint", k), fontSize = 12.readableSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (error) Text(L.text("ui.could_not_save_changes_please_try_again.140b3e", k), color = MaterialTheme.colorScheme.error)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        EditorActions(
+            secondaryAction = {
+                notificationPrompt?.let { prompt ->
+                    OutlinedButton(
+                        onClick = prompt.onClick,
+                        modifier = Modifier.testTag("custom-notification-action"),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(prompt.label, fontSize = 13.readableSp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                    }
+                }
+            },
+        ) {
             TextButton(onClick = onCancel) { Text(L.text("ui.cancel.5bf834", k)) }
             Button(enabled = title.isNotBlank() && date != null && time != null && reminderMinutes != null && !clockGap && repeat.valid(date), onClick = {
                 runCatching {
@@ -132,6 +156,24 @@ import java.util.UUID
 }
 
 // Apply to both state creation and dialog content: each dialog supplies its own window context.
+@Composable private fun EditorActions(secondaryAction: @Composable () -> Unit, primaryActions: @Composable RowScope.() -> Unit) {
+    Layout(modifier = Modifier.fillMaxWidth(), content = {
+        Box { secondaryAction() }
+        Row(verticalAlignment = Alignment.CenterVertically, content = primaryActions)
+    }) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val secondary = measurables[0].measure(loose)
+        val primary = measurables[1].measure(loose)
+        val gap = 8.dp.roundToPx()
+        val wrap = secondary.width > 0 && secondary.width + gap + primary.width > constraints.maxWidth
+        val height = if (wrap) secondary.height + gap + primary.height else maxOf(secondary.height, primary.height)
+        layout(constraints.maxWidth, height) {
+            secondary.placeRelative(0, if (wrap) 0 else (height - secondary.height) / 2)
+            primary.placeRelative(constraints.maxWidth - primary.width, if (wrap) secondary.height + gap else (height - primary.height) / 2)
+        }
+    }
+}
+
 @Composable private fun EventDatePickerLocale(k: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current

@@ -47,6 +47,7 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.BLUE,
     val backgroundAccent: Boolean = true,
+    val headerBackground: Boolean = true,
     val khmer: Boolean = true,
     val mondayFirst: Boolean = false,
     val showLongerWeekdayNames: Boolean = true,
@@ -107,6 +108,7 @@ class AppPreferences(context: Context) {
             theme = ThemeMode.entries.firstOrNull { it.name == string("theme", "SYSTEM") } ?: ThemeMode.SYSTEM,
             accent = Accent.entries.firstOrNull { it.name == string("accent", "BLUE") } ?: Accent.BLUE,
             backgroundAccent = boolean("backgroundAccent", true),
+            headerBackground = boolean("headerBackground", true),
             khmer = boolean("khmer", true),
             mondayFirst = boolean("mondayFirst", false),
             showLongerWeekdayNames = boolean("showLongerWeekdayNames", true),
@@ -146,6 +148,7 @@ class AppPreferences(context: Context) {
             putString("theme", settings.theme.name)
             putString("accent", settings.accent.name)
             putBoolean("backgroundAccent", settings.backgroundAccent)
+            putBoolean("headerBackground", settings.headerBackground)
             putBoolean("khmer", settings.khmer)
             putBoolean("mondayFirst", settings.mondayFirst)
             putBoolean("showLongerWeekdayNames", settings.showLongerWeekdayNames)

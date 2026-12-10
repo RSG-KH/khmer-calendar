@@ -1774,6 +1774,54 @@
       }
     },
     {
+      "id": "event.turn_on_notifications",
+      "section": "notifications",
+      "context": "CustomEventEditor action button when event notifications or system permission are off",
+      "en": "Turn on notification",
+      "km": "បើកការជូនដំណឹង",
+      "original": {
+        "en": "Turn on notification",
+        "km": "បើកការជូនដំណឹង"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
+      "id": "event.allow_reminder",
+      "section": "notifications",
+      "context": "CustomEventEditor action button when exact alarm permission is not yet allowed",
+      "en": "Allow reminder",
+      "km": "អនុញ្ញាតការរំលឹក",
+      "original": {
+        "en": "Allow reminder",
+        "km": "អនុញ្ញាតការរំលឹក"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
+      "id": "event.turn_on_personal_notifications",
+      "section": "notifications",
+      "context": "CustomEventEditor action button when personal event push notifications are off",
+      "en": "Turn on alerts",
+      "km": "បើកការរំលឹក",
+      "original": {
+        "en": "Turn on alerts",
+        "km": "បើកការរំលឹក"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
       "id": "ui.select_time.eacac3",
       "section": "notifications",
       "context": "NotificationSettings.kt",
@@ -3703,6 +3751,38 @@
       "original": {
         "en": "Tint pages and navigation",
         "km": "ពណ៌ស្រាលសម្រាប់ទំព័រ និងរបាររុករក"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
+      "id": "ui.header_background",
+      "section": "interface",
+      "context": "Appearance switch after Background accent; enabled by default",
+      "en": "Header background",
+      "km": "ផ្ទៃខាងក្រោយផ្នែកក្បាល",
+      "original": {
+        "en": "Header background",
+        "km": "ផ្ទៃខាងក្រោយផ្នែកក្បាល"
+      },
+      "reviewed": false,
+      "required": {
+        "en": [],
+        "km": []
+      }
+    },
+    {
+      "id": "ui.header_background_subtitle",
+      "section": "interface",
+      "context": "Appearance switch subtitle; displays artwork behind calendar header",
+      "en": "Display calendar header artwork",
+      "km": "បង្ហាញរូបភាពលើក្បាលប្រតិទិន",
+      "original": {
+        "en": "Display calendar header artwork",
+        "km": "បង្ហាញរូបភាពលើក្បាលប្រតិទិន"
       },
       "reviewed": false,
       "required": {

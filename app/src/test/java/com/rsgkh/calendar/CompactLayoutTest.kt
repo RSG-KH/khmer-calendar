@@ -146,6 +146,7 @@ class CompactLayoutTest {
             compose.onNode(hasText(L.text("ui.dark.4ae267", k)) and hasAnyAncestor(hasTestTag("theme-mode"))).assertIsNotSelected()
             assertTitle("ui.accent_color.97e2af", k)
             assertTitle("ui.background_accent", k)
+            assertTitle("ui.header_background", k)
             screenshot("settings-appearance-$k")
             compose.onNodeWithTag("accent-color").performScrollTo().performClick()
             screenshot("settings-accent-dropdown-$k")
